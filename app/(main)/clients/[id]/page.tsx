@@ -8,8 +8,9 @@ import {
   Edit, MoreHorizontal, Eye, Send,
   Download, RefreshCw, Upload, AlertCircle, History, RotateCcw, Camera, X,
   Search, PlayCircle, TrendingUp, PhoneCall, ShieldCheck, XCircle,
-  MessageCircle, Instagram,
+  MessageCircle, Instagram, StickyNote, Save,
 } from "lucide-react"
+import { Textarea } from "@/components/ui/textarea"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -196,13 +197,14 @@ function formatFileSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
 }
 
-type SectionKey = "overview" | "documents" | "deals" | "calls"
+type SectionKey = "overview" | "documents" | "deals" | "calls" | "notes"
 
 const NAV_ITEMS: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
   { key: "overview", label: "Обзор", icon: <User className="w-4 h-4" /> },
   { key: "deals", label: "Сделки", icon: <TrendingUp className="w-4 h-4" /> },
   { key: "documents", label: "Документы", icon: <FileText className="w-4 h-4" /> },
   { key: "calls", label: "Звонки", icon: <Phone className="w-4 h-4" /> },
+  { key: "notes", label: "Примечание", icon: <StickyNote className="w-4 h-4" /> },
 ]
 
 // ─── Detail Item ────────────────────────────────────────────────────
@@ -1130,6 +1132,90 @@ function DealsSection({ client }: { client: Client }) {
 
 // ─── Calls Section ──────────────────────────────────────────────────
 
+// ─── Notes ──────────────────────────────────────────────────────────
+// Примечание — свободный текст сотрудников о клиенте (замечание визового
+// отдела 30.11.2026). Сохраняется сразу, без подтверждения администратора.
+
+function NotesSection({ client, canEdit }: { client: Client; canEdit: boolean }) {
+  const { toast } = useToast()
+  const [notes, setNotes] = useState<ClientAPI.ClientNotes | null>(null)
+  const [text, setText] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    ClientAPI.getClientNotes(client.id)
+      .then((n) => {
+        if (cancelled) return
+        setNotes(n)
+        setText(n.notes || "")
+      })
+      .catch((err: any) => !cancelled && setError(err.message || "Не удалось загрузить примечание"))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [client.id])
+
+  const dirty = text !== (notes?.notes || "")
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const n = await ClientAPI.saveClientNotes(client.id, text)
+      setNotes(n)
+      setText(n.notes || "")
+      toast({ title: "Примечание сохранено" })
+    } catch (err: any) {
+      toast({ title: "Ошибка", description: err.message || "Не удалось сохранить примечание", variant: "destructive" })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <div className="py-8 text-center"><RefreshCw className="w-5 h-5 animate-spin mx-auto text-muted-foreground" /></div>
+  if (error) return <p className="text-sm text-destructive text-center py-8">{error}</p>
+
+  const updated = notes?.updated_at
+    ? `Изменено ${new Date(notes.updated_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${notes.updated_by_name ? ` · ${notes.updated_by_name}` : ""}`
+    : ""
+
+  if (!canEdit) {
+    return (
+      <Card className="p-4">
+        {notes?.notes ? (
+          <p className="text-sm whitespace-pre-wrap break-words">{notes.notes}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">Примечаний нет</p>
+        )}
+        {updated && <p className="mt-3 text-xs text-muted-foreground">{updated}</p>}
+      </Card>
+    )
+  }
+
+  return (
+    <Card className="p-4 space-y-3">
+      <Textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Информация о клиенте: договорённости, что уточнить, ход оформления визы…"
+        className="min-h-[240px] text-sm"
+        maxLength={20000}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">{updated}</span>
+        <Button size="sm" onClick={save} disabled={!dirty || saving}>
+          {saving ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+          Сохранить
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
 function CallsSection({ client }: { client: Client }) {
   const [calls, setCalls] = useState<TelephonyCall[]>([])
   const [loading, setLoading] = useState(true)
@@ -1482,6 +1568,7 @@ export default function ClientProfilePage() {
             {activeSection === "deals" && "Сделки"}
             {activeSection === "documents" && "Документы"}
             {activeSection === "calls" && "Звонки"}
+            {activeSection === "notes" && "Примечание"}
           </h1>
 
           {activeSection === "overview" && (
@@ -1504,6 +1591,7 @@ export default function ClientProfilePage() {
               )
           )}
           {activeSection === "calls" && <CallsSection client={client} />}
+          {activeSection === "notes" && <NotesSection client={client} canEdit={canEdit} />}
         </div>
       </div>
     </div>

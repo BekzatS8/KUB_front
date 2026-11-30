@@ -11,6 +11,8 @@ const OPERATOR_PREFIXES = ["/dashboard", "/leads", "/whatsapp", "/whatsapp-child
 const RESTRICTED: { prefix: string; roles: string[] }[] = [
   // Сотрудники и зарплаты — администратор, руководство, отдел кадров (п.1)
   { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr"] },
+  // Мессенджер VISARIO — не для визового отдела и МОП (замечание 30.11.2026)
+  { prefix: "/whatsapp-child", roles: ["system_admin", "admin", "management", "quality_control", "partner", "legal", "operator"] },
 ]
 
 function matches(pathname: string, prefix: string): boolean {

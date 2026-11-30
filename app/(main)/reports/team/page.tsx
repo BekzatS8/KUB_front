@@ -52,12 +52,19 @@ export default function TeamReportsPage() {
   const [isAdmin, setIsAdmin] = useState(
     () => getRoleCode(getCurrentUser()) === "system_admin"
   );
+  // Визовый отдел правит отчёты коллег по отделу (замечание 30.11.2026);
+  // удаление и корзина — по-прежнему только администратор.
+  const [isVisa, setIsVisa] = useState(() => getRoleCode(getCurrentUser()) === "visa");
+  const canEditReports = isAdmin || isVisa;
 
   useEffect(() => {
     let cancelled = false;
     getMe()
       .then((me) => {
-        if (!cancelled) setIsAdmin(getRoleCode(me) === "system_admin");
+        if (!cancelled) {
+          setIsAdmin(getRoleCode(me) === "system_admin");
+          setIsVisa(getRoleCode(me) === "visa");
+        }
       })
       .catch(() => {
         /* оставляем значение из кэша */
@@ -305,7 +312,7 @@ export default function TeamReportsPage() {
                   Excel
                 </Button>
               )}
-              {isAdmin && (editing ? (
+              {canEditReports && (editing ? (
                 <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
                   <X className="mr-1.5 h-4 w-4" />
                   Отменить правку
@@ -316,7 +323,7 @@ export default function TeamReportsPage() {
                     <Pencil className="mr-1.5 h-4 w-4" />
                     Редактировать
                   </Button>
-                  <Button
+                  {isAdmin && <Button
                     variant="outline"
                     size="sm"
                     className="text-red-600 hover:bg-red-50 hover:text-red-700"
@@ -324,7 +331,7 @@ export default function TeamReportsPage() {
                   >
                     <Trash2 className="mr-1.5 h-4 w-4" />
                     Удалить
-                  </Button>
+                  </Button>}
                 </>
               ))}
             </div>

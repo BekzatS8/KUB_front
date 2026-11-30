@@ -93,9 +93,10 @@ const MENU: NavEntry[] = [
     roles: ["sales", "visa", "partner", "quality_control", "hr", "legal", "management", "admin"],
   },
   {
-    // Отчёты всех сотрудников — руководству/админу/КК (ТЗ п.3)
+    // Отчёты всех сотрудников — руководству/админу/КК (ТЗ п.3); визовому
+    // отделу — отчёты коллег по отделу, с правкой (замечание 30.11.2026).
     type: "item", title: "Отчёты сотрудников", href: "/reports/team", icon: ClipboardList,
-    roles: ["admin", "management", "quality_control"],
+    roles: ["admin", "management", "quality_control", "visa"],
   },
   {
     // Воронка лидов (ранее называлась «Сделки»). Единственный вход в лиды для
@@ -177,6 +178,8 @@ const MENU: NavEntry[] = [
         {
           type: "item", title: "Мессенджер VISARIO", href: "/whatsapp-child", icon: MessageCircle,
           permission: "messenger.view",
+          // Визовому отделу и МОП не нужен (замечание 30.11.2026).
+          roles: ["admin", "management", "quality_control", "partner", "legal", "operator"],
         },
       ] as NavEntry[])
     : ([

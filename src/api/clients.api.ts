@@ -443,3 +443,24 @@ export async function restoreClient(id: string | number): Promise<any> {
   const res = await api.post(`/clients/${id}/restore`)
   return res.data
 }
+
+// Примечание в карточке клиента (замечание визового отдела 30.11.2026).
+export type ClientNotes = { notes: string; updated_at?: string; updated_by_name?: string }
+
+export async function getClientNotes(id: string | number): Promise<ClientNotes> {
+  try {
+    const res = await api.get(`/clients/${id}/notes`)
+    return res.data
+  } catch (error: any) {
+    throw new Error(extractClientErrorMessage(error, 'Не удалось загрузить примечание.'))
+  }
+}
+
+export async function saveClientNotes(id: string | number, notes: string): Promise<ClientNotes> {
+  try {
+    const res = await api.put(`/clients/${id}/notes`, { notes })
+    return res.data
+  } catch (error: any) {
+    throw new Error(extractClientErrorMessage(error, 'Не удалось сохранить примечание.'))
+  }
+}
