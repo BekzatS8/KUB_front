@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import type { User } from "@/src/models/users.model";
 import * as Models from "@/src/models/clients.model";
 import {
@@ -853,6 +853,35 @@ export default function ClientsPage() {
     setIsFormOpen(true);
   };
 
+  // «Редактировать» в карточке клиента ведёт сюда с ?edit=<id>: открываем
+  // форму этого клиента, а после сохранения/закрытия возвращаемся в карточку
+  // (замечание 02.12.2026: кнопка просто выкидывала к списку клиентов).
+  const editParam = searchParams.get('edit');
+  const returnToClientRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editParam) return;
+    ClientAPI.getClientById(editParam)
+      .then((client) => {
+        handleEditClick(client);
+        returnToClientRef.current = editParam;
+      })
+      .catch((err: any) => {
+        toast({ variant: "destructive", title: "Ошибка", description: err?.message || "Не удалось открыть клиента" });
+      });
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('edit');
+    router.replace(params.toString() ? `${pathname}?${params}` : pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editParam]);
+  useEffect(() => {
+    if (!isFormOpen && returnToClientRef.current) {
+      const id = returnToClientRef.current;
+      returnToClientRef.current = null;
+      router.push(`/clients/${id}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFormOpen]);
+
   const handleEditClick = (client: Models.Client) => {
     resetForm(true); // Keep editingClient = false initially
     setEditingClient(client);
@@ -1676,19 +1705,20 @@ export default function ClientsPage() {
                   <TableHead className="px-2 w-16">Тип</TableHead>
                   <TableHead className="px-4">БИН/ИИН</TableHead>
                   <TableHead className="px-4">Телефон</TableHead>
+                  <TableHead className="px-4">Ответственный</TableHead>
                   <TableHead className="px-4 text-right">Действия</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center">
+                    <TableCell colSpan={7} className="h-24 text-center">
                       <Spinner />
                     </TableCell>
                   </TableRow>
                 ) : (!clients || clients.length === 0) ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center">
+                    <TableCell colSpan={7} className="h-24 text-center">
                       Клиенты не найдены.
                     </TableCell>
                   </TableRow>
@@ -1731,6 +1761,7 @@ export default function ClientsPage() {
                         </TableCell>
                         <TableCell className="px-4 align-top break-words">{client.bin_iin || client.iin || '-'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.phone || '-'}</TableCell>
+                        <TableCell className="px-4 align-top break-words">{client.owner_name || '-'}</TableCell>
                         <TableCell className="px-4 align-top text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1">
                             <Button

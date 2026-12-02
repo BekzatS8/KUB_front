@@ -59,7 +59,26 @@ import {
   deleteChat,
   removeMember,
 } from "@/src/api/chat.api";
-import type { Chat, Message } from "@/src/models/chat.model";
+import type { Chat, Message, MessageAttachment } from "@/src/models/chat.model";
+import {
+  ChatAttachmentView,
+  EmojiPicker,
+  VoiceRecorder,
+  CHAT_FILE_ACCEPT,
+  CHAT_MAX_FILE_BYTES,
+} from "@/components/chat/chat-media";
+
+// Вложения сообщения: у новых — имя и тип с сервера, у старых — только ссылка.
+function attachmentsOf(msg: Message): MessageAttachment[] {
+  if (msg.attachment_items && msg.attachment_items.length > 0) return msg.attachment_items;
+  return (msg.attachments || []).map((url, i) => ({
+    id: "",
+    url,
+    file_name: `Вложение ${i + 1}`,
+    mime_type: "",
+    size_bytes: 0,
+  }));
+}
 import { getCurrentUser, getRoleCode } from "@/lib/auth";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
@@ -542,13 +561,31 @@ export default function ChatPage() {
     }
   };
 
-  const handleFileUpload = async (file: File) => {
-    if (!selectedChat) return;
+  // Фото, видео, документы и голосовые — отдельным сообщением на каждый файл
+  // (замечание 02.12.2026). Набранный текст при этом не теряется.
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const handleFilesUpload = async (files: File[]) => {
+    if (!selectedChat || files.length === 0) return;
+    const chatId = selectedChat.id;
+    setUploading(true);
     try {
-      const { url } = await uploadAttachment(selectedChat.id, file);
-      await handleSendMessage(file.name, [url]);
-    } catch (e: any) {
-      console.error(e);
+      for (const file of files) {
+        if (file.size > CHAT_MAX_FILE_BYTES) {
+          toast.error(`Файл «${file.name}» больше 49 МБ`);
+          continue;
+        }
+        try {
+          const up = await uploadAttachment(chatId, file);
+          const response = await sendMessage(chatId, { text: "", attachments: [up.url], attachment_ids: [up.id] });
+          setMessages((prev) => (prev.some((m) => m.id === response.id) ? prev : [...prev, response]));
+        } catch (e: any) {
+          const reason = e?.response?.data?.error || e?.response?.data?.message;
+          toast.error(`Не удалось отправить «${file.name}»${reason ? `: ${reason}` : ""}`);
+        }
+      }
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -1342,23 +1379,17 @@ export default function ChatPage() {
                               : 'bg-white border border-gray-200 text-gray-800 rounded-tl-none mr-auto'
                               }`}
                           >
-                            <p className="whitespace-pre-wrap break-words leading-relaxed text-sm pr-12 pb-1">
-                              {msg.text}
-                            </p>
+                            {msg.text && (
+                              <p className="whitespace-pre-wrap break-words leading-relaxed text-sm pr-12 pb-1">
+                                {msg.text}
+                              </p>
+                            )}
 
-                            {/* Attachments */}
-                            {msg.attachments && msg.attachments.length > 0 && (
-                              <div className="mt-2 space-y-1">
-                                {msg.attachments.map((att, index) => (
-                                  <a
-                                    href={`https://api.kubcrm.kz${att}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    key={index}
-                                    className={`block text-xs underline truncate ${isCurrentUser ? "text-blue-100" : "text-blue-500"}`}
-                                  >
-                                    Вложение {index + 1}
-                                  </a>
+                            {/* Вложения: фото, видео, голосовые, документы */}
+                            {attachmentsOf(msg).length > 0 && (
+                              <div className="mt-1 space-y-2 pb-4">
+                                {attachmentsOf(msg).map((att, index) => (
+                                  <ChatAttachmentView key={`${att.url}-${index}`} att={att} mine={isCurrentUser} />
                                 ))}
                               </div>
                             )}
@@ -1395,16 +1426,28 @@ export default function ChatPage() {
               {/* Message Input */}
               <div className="p-4 bg-white border-t border-gray-200">
                 <div className="flex items-center space-x-2">
-                  <Input type="file" className="hidden" id="file-upload" onChange={e => e.target.files && handleFileUpload(e.target.files[0])} />
-                  <Label htmlFor="file-upload">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      asChild
-                    >
-                      <Paperclip className="h-4 w-4" />
-                    </Button>
-                  </Label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={CHAT_FILE_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = "";
+                      handleFilesUpload(files);
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    type="button"
+                    title="Прикрепить фото, видео или документ"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Paperclip className={`h-4 w-4 ${uploading ? "animate-pulse" : ""}`} />
+                  </Button>
                   <div className="flex-1 relative">
                     <Input
                       placeholder="Введите сообщение..."
@@ -1413,17 +1456,15 @@ export default function ChatPage() {
                       onKeyPress={(e) => e.key === 'Enter' && handleSendMessage(message)}
                       className="pr-10"
                     />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="absolute right-1 top-1/2 transform -translate-y-1/2"
-                    >
-                      <Smile className="h-4 w-4" />
-                    </Button>
+                    <EmojiPicker onPick={(emoji) => setMessage((m) => m + emoji)} />
                   </div>
-                  <Button onClick={() => handleSendMessage(message)} disabled={!message.trim()}>
-                    <Send className="h-4 w-4" />
-                  </Button>
+                  {message.trim() ? (
+                    <Button onClick={() => handleSendMessage(message)}>
+                      <Send className="h-4 w-4" />
+                    </Button>
+                  ) : (
+                    <VoiceRecorder onRecorded={(file) => handleFilesUpload([file])} disabled={uploading} />
+                  )}
                 </div>
               </div>
             </>

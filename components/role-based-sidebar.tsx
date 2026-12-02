@@ -172,11 +172,11 @@ const MENU: NavEntry[] = [
   ...(WAZZUP_CHILD_VISIBLE
     ? ([
         {
-          type: "item", title: "Мессенджер КУБ", href: "/whatsapp", icon: MessageCircle,
+          type: "item", title: "Мессенджер", href: "/whatsapp", icon: MessageCircle,
           permission: "messenger.view",
         },
         {
-          type: "item", title: "Мессенджер VISARIO", href: "/whatsapp-child", icon: MessageCircle,
+          type: "item", title: "Мессенджер 2", href: "/whatsapp-child", icon: MessageCircle,
           permission: "messenger.view",
           // Визовому отделу и МОП не нужен (замечание 30.11.2026).
           roles: ["admin", "management", "quality_control", "partner", "legal", "operator"],

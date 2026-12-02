@@ -16,6 +16,7 @@ export interface Client {
   telegram_username?: string | null;
   instagram_username?: string | null;
   owner_id?: number | null;
+  owner_name?: string | null; // ФИО ответственного (в списке клиентов)
   display_name?: string | null;
   primary_phone?: string | null;
   primary_email?: string | null;

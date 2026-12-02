@@ -52,6 +52,8 @@ export interface FunnelBoardParams {
   ownerId?: number | null
   branchId?: number | null
   q?: string
+  // source — канал лида: binotel (звонки), whatsapp, telegram, instagram
+  source?: string
 }
 
 export async function getFunnelBoard(
@@ -63,6 +65,7 @@ export async function getFunnelBoard(
   if (params.ownerId) query.owner_id = params.ownerId
   if (params.branchId) query.branch_id = params.branchId
   if (params.q && params.q.trim()) query.q = params.q.trim()
+  if (params.source) query.source = params.source
   const res = await api.get(`/funnels/${funnelId}/board`, { params: query })
   return res.data
 }

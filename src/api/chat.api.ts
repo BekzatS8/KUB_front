@@ -61,7 +61,7 @@ export async function deleteChat(chatId: number): Promise<any> {
   return res.data
 }
 
-export async function uploadAttachment(chatId: number, file: File): Promise<{ url: string }> {
+export async function uploadAttachment(chatId: number, file: File): Promise<Models.MessageAttachment> {
   const formData = new FormData();
   formData.append('file', file);
   const res = await api.post(`/chats/${chatId}/upload`, formData)

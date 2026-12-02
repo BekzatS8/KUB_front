@@ -36,9 +36,10 @@ export const MESSENGER_PATHS: Record<WazzupAccount, string> = {
   child: "/whatsapp-child",
 };
 
+// Названия разделов (замечание 02.12.2026: «Мессенджер» и «Мессенджер 2»).
 const ACCOUNT_TITLES: Record<WazzupAccount, string> = {
-  main: "КУБ",
-  child: "VISARIO",
+  main: "Мессенджер",
+  child: "Мессенджер 2",
 };
 
 type WidgetState = "loading" | "ready" | "error";
@@ -289,7 +290,7 @@ export function MessengerView({ account }: { account: WazzupAccount }) {
           key={iframeUrl}
           src={iframeUrl}
           className="h-full w-full border-0"
-          title={WAZZUP_CHILD_VISIBLE ? `Мессенджер ${ACCOUNT_TITLES[account]}` : "Мессенджер"}
+          title={WAZZUP_CHILD_VISIBLE ? ACCOUNT_TITLES[account] : "Мессенджер"}
           allow="microphone *; clipboard-write *"
           onError={refreshWidget}
         />
@@ -302,7 +303,7 @@ export function MessengerView({ account }: { account: WazzupAccount }) {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
-            Мессенджер{WAZZUP_CHILD_VISIBLE && ` ${ACCOUNT_TITLES[account]}`}
+            {WAZZUP_CHILD_VISIBLE ? ACCOUNT_TITLES[account] : "Мессенджер"}
           </h1>
           <p className="text-sm text-slate-600">
             WhatsApp, Telegram и Instagram

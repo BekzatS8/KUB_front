@@ -112,6 +112,15 @@ import {
 
 import { ComboboxSelect } from "@/components/searchable-combobox";
 
+// Каналы для фильтра доски лидов (значение — источник лида на бэкенде).
+const BOARD_SOURCES = [
+  { value: "", label: "Все" },
+  { value: "binotel", label: "Звонки" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "telegram", label: "Telegram" },
+  { value: "instagram", label: "Instagram" },
+];
+
 export default function DealsPage() {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -172,6 +181,9 @@ export default function DealsPage() {
   const [boardOwnerFilter, setBoardOwnerFilter] = useState<string | null>(null);
   const [boardSearchInput, setBoardSearchInput] = useState("");
   const [boardSearch, setBoardSearch] = useState("");
+  // Фильтр по каналу: Все / Звонки / WhatsApp / Telegram / Instagram
+  // (замечание 02.12.2026). Звонки — лиды из телефонии (binotel).
+  const [boardSource, setBoardSource] = useState("");
   const [canViewFunnels, setCanViewFunnels] = useState(false);
   // Роли визового/партнёрского отдела видят канбан (funnels.view), но НЕ имеют
   // deals.view — список сделок им отдаёт 403. Держим флаг, чтобы не грузить
@@ -1601,6 +1613,21 @@ export default function DealsPage() {
                   }))}
               />
             </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-sm text-gray-500">Канал:</span>
+              {BOARD_SOURCES.map((s) => (
+                <Button
+                  key={s.value || "all"}
+                  type="button"
+                  size="sm"
+                  variant={boardSource === s.value ? "default" : "outline"}
+                  className="h-8 rounded-full"
+                  onClick={() => setBoardSource(s.value)}
+                >
+                  {s.label}
+                </Button>
+              ))}
+            </div>
             <p className="mt-2 text-xs text-gray-500">
               {seesAllCardsByDefault
                 ? "По умолчанию показаны все лиды — по всем филиалам и менеджерам."
@@ -1626,8 +1653,15 @@ export default function DealsPage() {
                   funnelId={funnel.id}
                   canMove={canWrite}
                   onDealClick={(deal: FunnelBoardDeal) => {
+                    // Лид, переданный в другой отдел, — это сделка: открываем
+                    // его карточку (или карточку клиента), а не окошко сделки
+                    // (замечание 02.12.2026).
                     if (deal.kind === "lead") {
                       router.push(`/leads/${deal.id}`);
+                    } else if (deal.lead_id) {
+                      router.push(`/leads/${deal.lead_id}`);
+                    } else if (deal.client_id) {
+                      router.push(`/clients/${deal.client_id}`);
                     } else {
                       openViewDialog(deal);
                     }
@@ -1637,6 +1671,7 @@ export default function DealsPage() {
                   ownerId={boardOwnerId}
                   branchId={boardBranchId}
                   query={boardSearch}
+                  source={boardSource}
                   canWrite={canWrite}
                   isSales={isSales}
                   isAdmin={isAdmin}

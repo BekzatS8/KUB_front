@@ -39,7 +39,7 @@ import type {
 const boardCache = new Map<string, FunnelBoard>();
 
 function boardCacheKey(funnelId: number, params: FunnelBoardParams): string {
-  return [funnelId, params.owner || "", params.ownerId || "", params.branchId || "", (params.q || "").trim().toLowerCase()].join("|");
+  return [funnelId, params.owner || "", params.ownerId || "", params.branchId || "", (params.q || "").trim().toLowerCase(), params.source || ""].join("|");
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -387,6 +387,8 @@ interface KanbanBoardProps extends DealActions {
   ownerId?: number | null;
   branchId?: number | null;
   query?: string;
+  // Канал лида (binotel/whatsapp/telegram/instagram); пусто — все.
+  source?: string;
 }
 
 export function KanbanBoard({
@@ -398,9 +400,10 @@ export function KanbanBoard({
   ownerId,
   branchId,
   query,
+  source,
   ...actions
 }: KanbanBoardProps) {
-  const boardParams: FunnelBoardParams = { owner, ownerId, branchId, q: query };
+  const boardParams: FunnelBoardParams = { owner, ownerId, branchId, q: query, source };
   const cacheKey = boardCacheKey(funnelId, boardParams);
   // Держим актуальные параметры в ref: фоновые обновления (WebSocket, поллинг,
   // возврат фокуса) стартуют из колбэков, созданных на старом рендере.

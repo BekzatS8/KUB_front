@@ -8,7 +8,7 @@ import {
   Edit, MoreHorizontal, Eye, Send,
   Download, RefreshCw, Upload, AlertCircle, History, RotateCcw, Camera, X,
   Search, PlayCircle, TrendingUp, PhoneCall, ShieldCheck, XCircle,
-  MessageCircle, Instagram, StickyNote, Save,
+  MessageCircle, Instagram, StickyNote, Save, Plus,
 } from "lucide-react"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -204,7 +204,7 @@ const NAV_ITEMS: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
   { key: "deals", label: "Сделки", icon: <TrendingUp className="w-4 h-4" /> },
   { key: "documents", label: "Документы", icon: <FileText className="w-4 h-4" /> },
   { key: "calls", label: "Звонки", icon: <Phone className="w-4 h-4" /> },
-  { key: "notes", label: "Примечание", icon: <StickyNote className="w-4 h-4" /> },
+  { key: "notes", label: "Примечания", icon: <StickyNote className="w-4 h-4" /> },
 ]
 
 // ─── Detail Item ────────────────────────────────────────────────────
@@ -1133,41 +1133,38 @@ function DealsSection({ client }: { client: Client }) {
 // ─── Calls Section ──────────────────────────────────────────────────
 
 // ─── Notes ──────────────────────────────────────────────────────────
-// Примечание — свободный текст сотрудников о клиенте (замечание визового
-// отдела 30.11.2026). Сохраняется сразу, без подтверждения администратора.
+// Лента примечаний о клиенте (замечания визового отдела 30.11 и 02.12.2026):
+// несколько записей, у каждой автор и время правки; запись правит её автор.
+// Сохраняется сразу, без подтверждения администратора.
 
-function NotesSection({ client, canEdit }: { client: Client; canEdit: boolean }) {
+function formatNoteTime(iso?: string) {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ""
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} ${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`
+}
+
+function NoteCard({
+  note, index, clientId, onSaved,
+}: {
+  note: ClientAPI.ClientNote
+  index: number
+  clientId: string | number
+  onSaved: (n: ClientAPI.ClientNote) => void
+}) {
   const { toast } = useToast()
-  const [notes, setNotes] = useState<ClientAPI.ClientNotes | null>(null)
-  const [text, setText] = useState("")
-  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(note.text)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    ClientAPI.getClientNotes(client.id)
-      .then((n) => {
-        if (cancelled) return
-        setNotes(n)
-        setText(n.notes || "")
-      })
-      .catch((err: any) => !cancelled && setError(err.message || "Не удалось загрузить примечание"))
-      .finally(() => !cancelled && setLoading(false))
-    return () => {
-      cancelled = true
-    }
-  }, [client.id])
-
-  const dirty = text !== (notes?.notes || "")
+  const edited = note.updated_at && note.updated_at !== note.created_at
 
   const save = async () => {
     setSaving(true)
     try {
-      const n = await ClientAPI.saveClientNotes(client.id, text)
-      setNotes(n)
-      setText(n.notes || "")
+      const n = await ClientAPI.updateClientNote(clientId, note.id, text)
+      onSaved(n)
+      setEditing(false)
       toast({ title: "Примечание сохранено" })
     } catch (err: any) {
       toast({ title: "Ошибка", description: err.message || "Не удалось сохранить примечание", variant: "destructive" })
@@ -1176,43 +1173,129 @@ function NotesSection({ client, canEdit }: { client: Client; canEdit: boolean })
     }
   }
 
+  return (
+    <Card className="p-4 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">Примечание {index + 1}</span>
+        {note.can_edit && !editing && (
+          <Button size="sm" variant="outline" onClick={() => { setText(note.text); setEditing(true) }}>
+            <Edit className="w-4 h-4 mr-1.5" />
+            Редактировать
+          </Button>
+        )}
+      </div>
+      {editing ? (
+        <>
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="min-h-[140px] text-sm"
+            maxLength={20000}
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={saving}>Отмена</Button>
+            <Button size="sm" onClick={save} disabled={saving || !text.trim() || text === note.text}>
+              {saving ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Сохранить
+            </Button>
+          </div>
+        </>
+      ) : (
+        <p className="text-sm whitespace-pre-wrap break-words">{note.text}</p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {note.author_name || "Сотрудник"} · {formatNoteTime(note.created_at)}
+        {edited && ` · изменено ${formatNoteTime(note.updated_at)}${note.editor_name ? ` (${note.editor_name})` : ""}`}
+      </p>
+    </Card>
+  )
+}
+
+function NotesSection({ client, canEdit }: { client: Client; canEdit: boolean }) {
+  const { toast } = useToast()
+  const [notes, setNotes] = useState<ClientAPI.ClientNote[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    ClientAPI.listClientNotes(client.id)
+      .then((items) => !cancelled && setNotes(items))
+      .catch((err: any) => !cancelled && setError(err.message || "Не удалось загрузить примечания"))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [client.id])
+
+  const add = async () => {
+    setSaving(true)
+    try {
+      const n = await ClientAPI.addClientNote(client.id, draft)
+      setNotes((prev) => [...prev, n])
+      setDraft("")
+      setAdding(false)
+      toast({ title: "Примечание добавлено" })
+    } catch (err: any) {
+      toast({ title: "Ошибка", description: err.message || "Не удалось добавить примечание", variant: "destructive" })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (loading) return <div className="py-8 text-center"><RefreshCw className="w-5 h-5 animate-spin mx-auto text-muted-foreground" /></div>
   if (error) return <p className="text-sm text-destructive text-center py-8">{error}</p>
 
-  const updated = notes?.updated_at
-    ? `Изменено ${new Date(notes.updated_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${notes.updated_by_name ? ` · ${notes.updated_by_name}` : ""}`
-    : ""
-
-  if (!canEdit) {
-    return (
-      <Card className="p-4">
-        {notes?.notes ? (
-          <p className="text-sm whitespace-pre-wrap break-words">{notes.notes}</p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Примечаний нет</p>
-        )}
-        {updated && <p className="mt-3 text-xs text-muted-foreground">{updated}</p>}
-      </Card>
-    )
-  }
+  const showForm = canEdit && (adding || notes.length === 0)
 
   return (
-    <Card className="p-4 space-y-3">
-      <Textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Информация о клиенте: договорённости, что уточнить, ход оформления визы…"
-        className="min-h-[240px] text-sm"
-        maxLength={20000}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{updated}</span>
-        <Button size="sm" onClick={save} disabled={!dirty || saving}>
-          {saving ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-          Сохранить
+    <div className="space-y-3">
+      {notes.map((n, i) => (
+        <NoteCard
+          key={n.id}
+          note={n}
+          index={i}
+          clientId={client.id}
+          onSaved={(saved) => setNotes((prev) => prev.map((x) => (x.id === saved.id ? saved : x)))}
+        />
+      ))}
+      {notes.length === 0 && !canEdit && (
+        <Card className="p-4"><p className="text-sm text-muted-foreground">Примечаний нет</p></Card>
+      )}
+      {showForm && (
+        <Card className="p-4 space-y-3">
+          <span className="text-sm font-medium">Примечание {notes.length + 1}</span>
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Информация о клиенте: договорённости, что уточнить, ход оформления визы…"
+            className="min-h-[140px] text-sm"
+            maxLength={20000}
+            autoFocus={adding}
+          />
+          <div className="flex justify-end gap-2">
+            {notes.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => { setAdding(false); setDraft("") }} disabled={saving}>Отмена</Button>
+            )}
+            <Button size="sm" onClick={add} disabled={saving || !draft.trim()}>
+              {saving ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+              Сохранить
+            </Button>
+          </div>
+        </Card>
+      )}
+      {canEdit && !showForm && (
+        <Button variant="outline" onClick={() => setAdding(true)}>
+          <Plus className="w-4 h-4 mr-2" />
+          Добавить примечание
         </Button>
-      </div>
-    </Card>
+      )}
+    </div>
   )
 }
 
@@ -1568,7 +1651,7 @@ export default function ClientProfilePage() {
             {activeSection === "deals" && "Сделки"}
             {activeSection === "documents" && "Документы"}
             {activeSection === "calls" && "Звонки"}
-            {activeSection === "notes" && "Примечание"}
+            {activeSection === "notes" && "Примечания"}
           </h1>
 
           {activeSection === "overview" && (

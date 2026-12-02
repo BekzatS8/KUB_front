@@ -444,21 +444,40 @@ export async function restoreClient(id: string | number): Promise<any> {
   return res.data
 }
 
-// Примечание в карточке клиента (замечание визового отдела 30.11.2026).
-export type ClientNotes = { notes: string; updated_at?: string; updated_by_name?: string }
+// Лента примечаний в карточке клиента (замечания 30.11 и 02.12.2026).
+export type ClientNote = {
+  id: number
+  client_id: number
+  text: string
+  author_id: number
+  author_name: string
+  created_at: string
+  updated_at: string
+  editor_name?: string
+  can_edit: boolean
+}
 
-export async function getClientNotes(id: string | number): Promise<ClientNotes> {
+export async function listClientNotes(id: string | number): Promise<ClientNote[]> {
   try {
     const res = await api.get(`/clients/${id}/notes`)
-    return res.data
+    return Array.isArray(res.data?.items) ? res.data.items : []
   } catch (error: any) {
-    throw new Error(extractClientErrorMessage(error, 'Не удалось загрузить примечание.'))
+    throw new Error(extractClientErrorMessage(error, 'Не удалось загрузить примечания.'))
   }
 }
 
-export async function saveClientNotes(id: string | number, notes: string): Promise<ClientNotes> {
+export async function addClientNote(id: string | number, text: string): Promise<ClientNote> {
   try {
-    const res = await api.put(`/clients/${id}/notes`, { notes })
+    const res = await api.post(`/clients/${id}/notes`, { text })
+    return res.data
+  } catch (error: any) {
+    throw new Error(extractClientErrorMessage(error, 'Не удалось добавить примечание.'))
+  }
+}
+
+export async function updateClientNote(id: string | number, noteId: number, text: string): Promise<ClientNote> {
+  try {
+    const res = await api.put(`/clients/${id}/notes/${noteId}`, { text })
     return res.data
   } catch (error: any) {
     throw new Error(extractClientErrorMessage(error, 'Не удалось сохранить примечание.'))
