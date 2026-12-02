@@ -28,6 +28,7 @@ export interface Document {
   client_id?: number;
   client_name?: string;
   deal_amount?: number;
+  owner_name?: string; // ответственный менеджер (сделки, иначе клиента, иначе автор)
   doc_type: DocType;
   status: DocStatus | string;
   sign_status?: SignStatus | string;

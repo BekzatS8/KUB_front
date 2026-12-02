@@ -1694,16 +1694,19 @@ export default function DocumentsPage() {
                         </div>
                     ) : (
                         <div className="overflow-hidden rounded-md border">
-                            <Table className="w-full min-w-[760px] table-fixed">
+                            <Table className="w-full min-w-[820px] table-fixed">
+                                {/* 9 колонок: добавлен «Ответственный» (замечание 02.12.2026).
+                                    «Тип» забирает остаток ширины. */}
                                 <colgroup>
-                                    <col className="w-[5%]" />
-                                    <col className="w-[18%]" />
-                                    <col className="w-[18%]" />
-                                    <col className="w-[16%]" />
+                                    <col className="w-[56px]" />
+                                    <col />
+                                    <col className="w-[14%]" />
                                     <col className="w-[12%]" />
-                                    <col className="w-[12%]" />
-                                    <col className="w-[10%]" />
-                                    <col className="w-[9%]" />
+                                    <col className="w-[13%]" />
+                                    <col className="w-[11%]" />
+                                    <col className="w-[11%]" />
+                                    <col className="w-[100px]" />
+                                    <col className="w-[64px]" />
                                 </colgroup>
                                 <TableHeader>
                                     <TableRow>
@@ -1711,6 +1714,7 @@ export default function DocumentsPage() {
                                         <TableHead className="px-4">Тип</TableHead>
                                         <TableHead className="px-4">Клиент</TableHead>
                                         <TableHead className="px-4">Сделка</TableHead>
+                                        <TableHead className="px-4">Ответственный</TableHead>
                                         <TableHead className="px-4">Статус</TableHead>
                                         <TableHead className="px-4">Подписание</TableHead>
                                         <TableHead className="px-4">Дата</TableHead>
@@ -1761,6 +1765,11 @@ export default function DocumentsPage() {
                                                                 ? `${Number(doc.deal_amount).toLocaleString()} ₸ (#${doc.deal_id})`
                                                                 : getDealLabel(doc.deal_id))
                                                             : "—"}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="px-4 align-top text-sm">
+                                                    <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
+                                                        {doc.owner_name || "—"}
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="px-4 align-top">
