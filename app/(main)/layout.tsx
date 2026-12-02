@@ -20,6 +20,7 @@ export default function MainLayout({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
+  const isChatPage = pathname === "/chat";
   const roleCode = useRoleCode();
 
   // Закрываем мобильное меню при переходе на другую страницу.
@@ -60,8 +61,13 @@ export default function MainLayout({
           </Link>
         </header>
 
-        <main className="custom-scrollbar relative flex-1 overflow-y-auto bg-gradient-to-br from-transparent to-white/50">
-          <div className="min-h-full p-3 sm:p-4 lg:p-6">
+        {/* В чате прокручивается только окно переписки, а не вся страница */}
+        <main
+          className={`custom-scrollbar relative flex-1 bg-gradient-to-br from-transparent to-white/50 ${
+            isChatPage ? "min-h-0 overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
+          <div className={isChatPage ? "h-full p-2 pr-14 sm:p-3 sm:pr-16 lg:p-4 lg:pr-16" : "min-h-full p-3 sm:p-4 lg:p-6"}>
             {canAccessPath(roleCode, pathname || "") ? (
               children
             ) : (

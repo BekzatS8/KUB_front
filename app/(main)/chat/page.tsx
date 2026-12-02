@@ -1,1765 +1,1184 @@
 "use client";
 
-import type React from "react";
-import { useState, useRef, useEffect, useCallback } from "react";
+// Внутренний мессенджер (переделка 02.12.2026): список чатов, переписка с
+// ответами, пересылкой, реакциями, правкой/удалением, закрепами, отметками,
+// фото в окне приложения, «в сети», «печатает…» и живыми счётчиками.
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown, ArrowLeft, ChevronDown, Info, Loader2, LogOut, MessageCircle, MoreVertical, Plus, Search, Trash2, UserPlus, X,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogFooter,
-  DialogClose
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Label } from "@/components/ui/label";
-import {
-  MessageCircle,
-  Send,
-  MoreVertical,
-  Search,
-  Plus,
-  Paperclip,
-  Smile,
-  Users,
-  User as UserIcon,
-  Trash2,
-  LogOut,
-  UserPlus,
-  MessageSquare,
-  Mail,
-  Phone,
-  Building2,
-  FileText,
-  CheckCircle,
-  Calendar,
-} from "lucide-react";
-import { format, isToday, isYesterday } from "date-fns";
-import { ru } from "date-fns/locale";
-import {
-  getChats,
-  getMessages,
-  sendMessage,
-  uploadAttachment,
-  createPersonalChat,
-  createGroupChat,
-  addMembers,
-  leaveChat,
-  deleteChat,
-  removeMember,
-} from "@/src/api/chat.api";
-import type { Chat, Message, MessageAttachment } from "@/src/models/chat.model";
-import {
-  ChatAttachmentView,
-  EmojiPicker,
-  VoiceRecorder,
-  CHAT_FILE_ACCEPT,
-  CHAT_MAX_FILE_BYTES,
-} from "@/components/chat/chat-media";
-
-// Вложения сообщения: у новых — имя и тип с сервера, у старых — только ссылка.
-function attachmentsOf(msg: Message): MessageAttachment[] {
-  if (msg.attachment_items && msg.attachment_items.length > 0) return msg.attachment_items;
-  return (msg.attachments || []).map((url, i) => ({
-    id: "",
-    url,
-    file_name: `Вложение ${i + 1}`,
-    mime_type: "",
-    size_bytes: 0,
-  }));
-}
-import { getCurrentUser, getRoleCode } from "@/lib/auth";
-import { Checkbox } from "@/components/ui/checkbox";
-import { toast } from "sonner";
-import { CustomSelect } from "@/components/ui/custom-select";
-import api from "@/src/api/index";
-import type { User } from "@/src/models/users.model";
-import useWebSocket from "@/hooks/useWebSocket";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { Check, CheckCheck, ChevronsUpDown, X } from "lucide-react";
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { getCurrentUser, getRoleCode } from "@/lib/auth";
+import api from "@/src/api/index";
+import {
+  addMembers, createGroupChat, createPersonalChat, deleteChat, deleteMessage, editMessage, getChats, getMessages, getPins,
+  leaveChat, markAsRead, pinMessage, reactToMessage, removeMember, removeReaction, searchMessages, sendMessage,
+  unpinMessage, uploadAttachment,
+} from "@/src/api/chat.api";
+import type { Chat, ChatParticipantLite, ChatPin, Message, MessageAttachment } from "@/src/models/chat.model";
+import { useChatSocket } from "@/hooks/useChatSocket";
+import { ChatAvatar } from "@/components/chat/chat-avatar";
+import { ImageLightbox, kindLabel } from "@/components/chat/chat-media";
+import { MessageBubble, type MessageActions } from "@/components/chat/message-bubble";
+import { ChatComposer, type ComposerHandle } from "@/components/chat/chat-composer";
+import { ChatInfoDialog } from "@/components/chat/chat-info-dialog";
+import { AddMembersDialog, ForwardDialog, NewChatDialog, type DirectoryUser } from "@/components/chat/chat-pickers";
+import { formatDayLabel, formatListTime, formatPresence, sameDay, shortName, type Person } from "@/components/chat/chat-utils";
+
+const PAGE = 50;
+const POLL_MS = 10_000;
+const GROUP_GAP_MS = 5 * 60_000;
+
+function apiError(e: any, fallback: string) {
+  return e?.response?.data?.message || e?.response?.data?.error || fallback;
+}
+
+function toPerson(p: ChatParticipantLite & { avatar_url?: string | null }): Person {
+  return {
+    user_id: p.user_id,
+    name: p.display_name || `Сотрудник ${p.user_id}`,
+    role_name: p.role_name,
+    email: p.email,
+    online: p.online,
+    last_seen: p.last_seen,
+    avatar_url: p.avatar_url,
+  };
+}
+
+function normalize(m: Message): Message {
+  return { ...m, attachments: m.attachments || [], reactions: m.reactions || [] };
+}
+
+function upsertSorted(list: Message[], incoming: Message[]): Message[] {
+  const map = new Map<number, Message>();
+  for (const m of list) map.set(m.id, m);
+  for (const m of incoming) map.set(m.id, { ...map.get(m.id), ...normalize(m) });
+  const real = [...map.values()].filter((m) => m.id > 0).sort((a, b) => a.id - b.id);
+  const temp = [...map.values()].filter((m) => m.id <= 0);
+  return [...real, ...temp];
+}
+
+// правка текста — и в самом сообщении, и в цитатах ответов на него
+function applyEdit(list: Message[], id: number, text: string, editedAt?: string | null): Message[] {
+  return list.map((x) => {
+    if (x.id === id) return { ...x, text, edited_at: editedAt || new Date().toISOString() };
+    if (x.reply_to?.id === id) return { ...x, reply_to: { ...x.reply_to, text } };
+    return x;
+  });
+}
+
+function lastTime(c: Chat) {
+  const t = new Date(c.last_message_at || c.created_at || 0).getTime();
+  return isNaN(t) || t < 946684800000 ? new Date(c.created_at || 0).getTime() || 0 : t;
+}
+
+type Confirm = { title: string; text: string; action: string; run: () => Promise<void> | void } | null;
 
 export default function ChatPage() {
-  const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
-  const [message, setMessage] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [meId, setMeId] = useState(0);
+  const [isSysAdmin, setIsSysAdmin] = useState(false);
 
   const [chats, setChats] = useState<Chat[]>([]);
-  const [chatsLoading, setChatsLoading] = useState(false);
-  const [chatsError, setChatsError] = useState<string | null>(null);
+  const [chatsLoading, setChatsLoading] = useState(true);
+  const [chatQuery, setChatQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [directory, setDirectory] = useState<DirectoryUser[]>([]);
+
   const [messages, setMessages] = useState<Message[]>([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
-  const [messagesError, setMessagesError] = useState<string | null>(null);
-  const [users, setUsers] = useState<any[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
-  const [userCache, setUserCache] = useState<Map<number, any>>(new Map());
-  const [senderNames, setSenderNames] = useState<Map<number, string>>(new Map());
-  const [previousUserInfo, setPreviousUserInfo] = useState<any>(null); // For back navigation
-  const currentUser = getCurrentUser();
-  
-  // Debug current user
-  useEffect(() => {
-    console.log('Current user data:', currentUser);
-    console.log('Current user ID:', currentUser?.id);
-    console.log('Current user type:', typeof currentUser);
-    console.log('Current user keys:', currentUser ? Object.keys(currentUser) : 'null');
-    
-    // Check localStorage directly
-    if (typeof window !== 'undefined') {
-      const userData = localStorage.getItem('current_user');
-      console.log('Raw user data from localStorage:', userData);
-      if (userData) {
-        try {
-          const parsed = JSON.parse(userData);
-          console.log('Parsed user data:', parsed);
-          console.log('Parsed user ID:', parsed.id);
-        } catch (e) {
-          console.error('Error parsing user data:', e);
-        }
-      }
-      
-      // Also check JWT token for user ID
-      const token = localStorage.getItem('auth_token');
-      if (token) {
-        try {
-          const payload = JSON.parse(atob(token.split('.')[1]));
-          console.log('JWT payload:', payload);
-          console.log('JWT user ID:', payload.user_id);
-        } catch (e) {
-          console.error('Error parsing JWT token:', e);
-        }
-      }
-    }
-  }, []);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [unreadFromId, setUnreadFromId] = useState<number | null>(null);
+  const [pins, setPins] = useState<ChatPin[]>([]);
+  const [pinIdx, setPinIdx] = useState(0);
+  const [typing, setTyping] = useState<Record<number, number>>({});
+  const [highlightId, setHighlightId] = useState<number | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [newBelow, setNewBelow] = useState(0);
+  const [dragging, setDragging] = useState(false);
 
-  // Helper function to get current user ID with fallbacks
-  const getCurrentUserId = () => {
-    if (currentUser?.id) return currentUser.id;
-    
-    // Try to get from localStorage
-    if (typeof window !== 'undefined') {
-      const userData = localStorage.getItem('current_user');
-      if (userData) {
-        try {
-          const parsed = JSON.parse(userData);
-          if (parsed.id) return parsed.id;
-        } catch (e) {
-          console.error('Error parsing user data:', e);
-        }
-      }
-      
-      // Try to get from JWT token
-      const token = localStorage.getItem('auth_token');
-      if (token) {
-        try {
-          const payload = JSON.parse(atob(token.split('.')[1]));
-          if (payload.user_id) return payload.user_id;
-        } catch (e) {
-          console.error('Error parsing JWT token:', e);
-        }
-      }
-    }
-    
-    return null;
-  };
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<Message | null>(null);
+  const [deleteMsg, setDeleteMsg] = useState<Message | null>(null);
+  const [lightbox, setLightbox] = useState<{ images: MessageAttachment[]; index: number } | null>(null);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [infoPersonId, setInfoPersonId] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<Confirm>(null);
 
-  const [isCreateChatModalOpen, setIsCreateChatModalOpen] = useState(false);
-  const [createPersonalChatUserId, setCreatePersonalChatUserId] = useState<string | null>(null);
-  const [createGroupChatName, setCreateGroupChatName] = useState("");
-  const [createGroupChatMembers, setCreateGroupChatMembers] = useState<string[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
+  const [searchResults, setSearchResults] = useState<Message[] | null>(null);
 
-  const [isAddMembersModalOpen, setIsAddMembersModalOpen] = useState(false);
-  const [addMembersList, setAddMembersList] = useState<string[]>([]);
-  const [isChatVisible, setIsChatVisible] = useState(false);
-  const [selectedUserInfo, setSelectedUserInfo] = useState<any>(null);
-  const [isUserInfoModalOpen, setIsUserInfoModalOpen] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<ComposerHandle>(null);
+  const stickRef = useRef(true);
+  const pendingScroll = useRef<null | "bottom" | "unread" | { prevHeight: number; prevTop: number }>(null);
+  const messagesRef = useRef<Message[]>([]);
+  const selectedRef = useRef<number | null>(null);
+  const meRef = useRef(0);
+  const loadSeq = useRef(0);
+  const olderBusy = useRef(false);
+  const lastTypingSent = useRef(0);
+  messagesRef.current = messages;
+  selectedRef.current = selectedId;
+  meRef.current = meId;
 
-  // Helper function to get user display name for both User and ChatUserDirectoryItem structures
-  const getUserDisplayName = (user: any) => {
-    if (!user) return "Without name";
-    const fullName = (user.full_name || user.fullName || "").trim();
-    if (fullName) return fullName;
-    const nameParts = [
-      user.last_name || user.lastName,
-      user.first_name || user.firstName,
-      user.middle_name || user.middleName,
-    ]
-      .map((part) => (part || "").trim())
-      .filter(Boolean);
-    if (nameParts.length > 0) return nameParts.join(" ");
-    // Handle ChatUserDirectoryItem structure (from /chats/users endpoint)
-    if (user.display_name) return user.display_name.trim();
-    return user.company_name || user.email || "Without name";
-  };
+  // ---------- данные ----------
 
-  const getUserSearchText = (user: any) => [
-    getUserDisplayName(user),
-    user?.display_name,
-    user?.full_name,
-    user?.fullName,
-    user?.first_name,
-    user?.firstName,
-    user?.last_name,
-    user?.lastName,
-    user?.middle_name,
-    user?.middleName,
-  ]
-    .map((part) => (part || "").toString().trim())
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  const handleNewMessage = useCallback((newMessage: any) => {
-    console.log('WebSocket data received:', newMessage);
-    
-    // Check if this is actually a message, not a status update
-    if (!newMessage || typeof newMessage !== 'object') {
-      console.log('Invalid WebSocket data, ignoring:', newMessage);
-      return;
-    }
-    
-    // Handle different WebSocket message types
-    if (newMessage.type === 'unread') {
-      console.log('Received unread status update:', newMessage);
-      // Update chat unread count
-      const chat = (chats || []).find(c => c.id === newMessage.chat_id);
-      if (chat) {
-        chat.unread_count = newMessage.unread_count || 0;
-        setChats([...chats]);
-      }
-      return;
-    }
-    
-    // Handle actual chat messages
-    if (newMessage.text && newMessage.sender_id && newMessage.created_at) {
-      console.log('Received actual chat message:', newMessage);
-      const currentUserId = getCurrentUserId();
-      console.log('Current selected chat ID:', selectedChat?.id);
-      console.log('New message chat ID:', newMessage.chat_id);
-      console.log('Current messages count:', messages.length);
-      console.log('Current user ID for WebSocket:', currentUserId);
-      console.log('Message sender ID for WebSocket:', newMessage.sender_id);
-      
-      if (newMessage.chat_id === selectedChat?.id) {
-        console.log('Adding message to current chat');
-        setMessages(prevMessages => {
-          // Check if message already exists to prevent duplicates
-          const messageExists = prevMessages.some(msg => msg.id === newMessage.id);
-          if (messageExists) {
-            console.log('Message already exists, not adding duplicate:', newMessage.id);
-            return prevMessages;
-          }
-          const updated = [...prevMessages, newMessage];
-          console.log('Messages updated after WebSocket:', updated);
-          return updated;
-        });
-      } else {
-        console.log('Message is for different chat, not adding to messages');
-      }
-      
-      // Update chat last message info
-      const chat = (chats || []).find(c => c.id === newMessage.chat_id);
-      if (chat) {
-        chat.last_message_text = newMessage.text;
-        chat.last_message_at = newMessage.created_at;
-        if (newMessage?.sender_id?.toString() !== currentUserId?.toString()) {
-          chat.unread_count++;
-        }
-        setChats([...chats]);
-      }
-    } else {
-      console.log('Received unknown WebSocket data type:', newMessage);
-    }
-  }, [selectedChat, chats, messages.length]);
-
-  useWebSocket(selectedChat?.id ?? null, handleNewMessage);
-
-
-  useEffect(() => {
-    fetchChats();
-    fetchUsers();
-  }, []);
-
-  async function fetchUsers() {
-    setUsersLoading(true);
+  const fetchChats = useCallback(async (silent = false) => {
     try {
-      const res = await api.get('/chats/users', { params: { limit: 100 } });
-      const usersData = res.data?.value || res.data || [];
-      const usersArray = Array.isArray(usersData) ? usersData : [];
-      setUsers(usersArray);
-      
-      // Cache the users
-      const cache = new Map<number, any>();
-      usersArray.forEach(user => {
-        const userId = user?.user_id || user?.id;
-        if (userId) {
-          cache.set(Number(userId), user);
-        }
+      const list = await getChats();
+      setChats((prev) => {
+        const sel = selectedRef.current;
+        return list.map((c) => {
+          // в открытом чате непрочитанных нет — сервер может отстать на мгновение
+          if (c.id === sel && document.visibilityState === "visible") return { ...c, unread_count: 0 };
+          const old = prev.find((p) => p.id === c.id);
+          return old && old.avatar_url && c.avatar_url === undefined ? { ...c, avatar_url: old.avatar_url } : c;
+        });
       });
-      setUserCache(cache);
-    } catch (e: any) {
-      console.error('Error loading chat users:', e);
-      setUsers([]);
-    } finally {
-      setUsersLoading(false);
-    }
-  }
-
-  async function fetchUserById(userId: number): Promise<any | null> {
-    // Check cache first
-    if (userCache.has(userId)) {
-      return userCache.get(userId);
-    }
-
-    try {
-      const res = await api.get(`/users/${userId}`);
-      const userData = res.data;
-      
-      if (userData) {
-        // Cache the user
-        setUserCache(prev => {
-          const newCache = new Map(prev);
-          newCache.set(userId, userData);
-          return newCache;
-        });
-        return userData;
-      }
-    } catch (e: any) {
-      console.error(`Error fetching user ${userId}:`, e);
-    }
-
-    return null;
-  }
-
-  // Function to get sender name with cache support
-  const getSenderName = async (senderId: number): Promise<string> => {
-    // First check the cache
-    if (userCache.has(senderId)) {
-      const user = userCache.get(senderId);
-      return getUserDisplayName(user);
-    }
-
-    // Check the users array
-    const user = users.find(u => (u?.user_id || u?.id)?.toString() === senderId.toString());
-    if (user) {
-      return getUserDisplayName(user);
-    }
-
-    // Fetch user details if not found
-    const fetchedUser = await fetchUserById(senderId);
-    if (fetchedUser) {
-      return getUserDisplayName(fetchedUser);
-    }
-
-    // Final fallback
-    return `User ${senderId}`;
-  };
-
-  async function fetchChats() {
-    setChatsLoading(true);
-    setChatsError(null);
-    try {
-      const res = await getChats();
-      setChats(res);
-    } catch (e: any) {
-      console.error(e);
-      setChatsError(e.message || "Не удалось загрузить чаты");
+    } catch (e) {
+      if (!silent) toast.error("Не удалось загрузить чаты");
     } finally {
       setChatsLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    console.log('useEffect triggered for selectedChat:', selectedChat);
-    if (selectedChat) {
-      fetchMessages(selectedChat.id);
-    } else {
-      console.log('No selected chat, clearing messages');
-      setMessages([]);
-    }
-  }, [selectedChat]);
+    const u = getCurrentUser() as any;
+    setMeId(Number(u?.id || u?.user_id || 0));
+    setIsSysAdmin(getRoleCode(u) === "system_admin");
+    fetchChats();
+    api.get("/chats/users", { params: { limit: 100 } })
+      .then((res) => {
+        const raw = res.data?.value || res.data || [];
+        setDirectory((Array.isArray(raw) ? raw : []).map((u: any) => ({ ...toPerson(u), existing_personal_chat_id: u.existing_personal_chat_id })));
+      })
+      .catch(() => setDirectory([]));
+    const fromUrl = Number(new URLSearchParams(window.location.search).get("chat") || 0);
+    if (fromUrl) setSelectedId(fromUrl);
+  }, [fetchChats]);
 
-  // Load sender names when messages change
   useEffect(() => {
-    const loadSenderNames = async () => {
-      const newSenderNames = new Map<number, string>();
-      
-      for (const message of messages) {
-        if (message.sender_id && !newSenderNames.has(message.sender_id)) {
-          const senderName = await getSenderName(message.sender_id);
-          newSenderNames.set(message.sender_id, senderName);
-        }
-      }
-      
-      setSenderNames(newSenderNames);
+    const t = setInterval(() => fetchChats(true), POLL_MS);
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      fetchChats(true);
+      const sel = selectedRef.current;
+      const last = [...messagesRef.current].reverse().find((m) => m.id > 0);
+      if (sel && last) markAsRead(sel, last.id).catch(() => {});
     };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+  }, [fetchChats]);
 
-    if (messages.length > 0) {
-      loadSenderNames();
-    }
-  }, [messages, userCache]);
-
-  async function fetchMessages(chatId: number) {
-    console.log('Fetching messages for chat:', chatId);
-    setMessagesLoading(true);
-    setMessagesError(null);
-    try {
-      const res = await getMessages(chatId, 50, 0);
-      console.log('Raw API response:', res);
-      console.log('Response type:', typeof res);
-      console.log('Is array:', Array.isArray(res));
-      
-      // Handle different API response formats
-      let messagesArray: any[] = [];
-      
-      if (Array.isArray(res)) {
-        // Direct array response
-        messagesArray = res;
-      } else if (res && (res as any).value && Array.isArray((res as any).value)) {
-        // Response with .value property (like {Count: 17, value: Array(17)})
-        messagesArray = (res as any).value;
-        console.log('Extracted messages from response.value:', messagesArray.length);
-      } else if (res && (res as any).data && Array.isArray((res as any).data)) {
-        // Response with .data property
-        messagesArray = (res as any).data;
-        console.log('Extracted messages from response.data:', messagesArray.length);
-      } else {
-        console.log('Unexpected response format, trying to extract messages...');
-        // Try to find an array in the response
-        const values = Object.values(res || {});
-        const arrayValue = values.find((val): val is any[] => Array.isArray(val));
-        if (arrayValue) {
-          messagesArray = arrayValue;
-          console.log('Found messages array in response property:', messagesArray.length);
-        }
-      }
-      
-      console.log('Final messages array length:', messagesArray.length);
-      
-      // Log each message details
-      messagesArray.forEach((msg: any, index: number) => {
-        console.log(`Message ${index}:`, {
-          id: msg.id,
-          text: msg.text,
-          created_at: msg.created_at,
-          sender_id: msg.sender_id,
-          chat_id: msg.chat_id
-        });
-      });
-      
-      // Deduplicate messages by ID
-      const uniqueMessages = messagesArray.filter((message: any, index: number, self: any[]) =>
-        index === self.findIndex((m) => m.id === message.id)
-      );
-      
-      if (uniqueMessages.length !== messagesArray.length) {
-        console.log(`Deduplicated ${messagesArray.length - uniqueMessages.length} duplicate messages`);
-      }
-      
-      console.log('Setting unique messages:', uniqueMessages);
-      setMessages(uniqueMessages);
-
-      // Mark messages as read
-      const chat = chats.find(c => c.id === chatId);
-      if (chat && chat.unread_count > 0) {
-        // Optimistic update
-        chat.unread_count = 0;
-        setChats([...chats]);
-
-        // API call
-        try {
-          const { markAsRead } = await import("@/src/api/chat.api");
-          await markAsRead(chatId);
-        } catch (err) {
-          console.error("Failed to mark messages as read", err);
-        }
-      }
-    } catch (e: any) {
-      console.error('Error fetching messages:', e);
-      console.error('Error details:', {
-        message: e.message,
-        status: e.response?.status,
-        data: e.response?.data
-      });
-      setMessagesError(e.message || "Не удалось загрузить сообщения");
-    } finally {
-      setMessagesLoading(false);
-    }
-  }
-
-  const handleSendMessage = async (text: string, attachments: string[] = []) => {
-    if (!text.trim() || !selectedChat) return;
-
-    console.log('Sending message:', { text, attachments, chatId: selectedChat.id });
-
-    try {
-      const response = await sendMessage(selectedChat.id, { text, attachments });
-      console.log('Message sent successfully:', response);
-      console.log('Response details:', {
-        id: response.id,
-        text: response.text,
-        created_at: response.created_at,
-        chat_id: response.chat_id
-      });
-      
-      // Check if the response has a valid ID (indicates it was saved)
-      if (!response.id) {
-        console.error('Message response missing ID - may not have been saved to database');
-      }
-      
-      // Immediately add the message to local state to show it right away
-      setMessages(prevMessages => {
-        // Check if message already exists to prevent duplicates
-        const messageExists = prevMessages.some(msg => msg.id === response.id);
-        if (messageExists) {
-          console.log('Message already exists in local state, not adding duplicate:', response.id);
-          return prevMessages;
-        }
-        const newMessages = [...prevMessages, response];
-        console.log('Messages updated after sending:', newMessages);
-        return newMessages;
-      });
-      
-      setMessage("");
-    } catch (e: any) {
-      console.error('Error sending message:', e);
-      console.error('Send error details:', {
-        message: e.message,
-        status: e.response?.status,
-        data: e.response?.data
-      });
-    }
-  };
-
-  // Фото, видео, документы и голосовые — отдельным сообщением на каждый файл
-  // (замечание 02.12.2026). Набранный текст при этом не теряется.
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const handleFilesUpload = async (files: File[]) => {
-    if (!selectedChat || files.length === 0) return;
-    const chatId = selectedChat.id;
-    setUploading(true);
-    try {
-      for (const file of files) {
-        if (file.size > CHAT_MAX_FILE_BYTES) {
-          toast.error(`Файл «${file.name}» больше 49 МБ`);
-          continue;
-        }
-        try {
-          const up = await uploadAttachment(chatId, file);
-          const response = await sendMessage(chatId, { text: "", attachments: [up.url], attachment_ids: [up.id] });
-          setMessages((prev) => (prev.some((m) => m.id === response.id) ? prev : [...prev, response]));
-        } catch (e: any) {
-          const reason = e?.response?.data?.error || e?.response?.data?.message;
-          toast.error(`Не удалось отправить «${file.name}»${reason ? `: ${reason}` : ""}`);
-        }
-      }
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  const handleCreatePersonalChat = async () => {
-    if (!createPersonalChatUserId) return;
-
-    // Check if chat already exists
-    const existingChat = (chats || []).find(c =>
-      !c.is_group &&
-      c.members?.includes(parseInt(createPersonalChatUserId)) &&
-      c.members?.length === 2
-    );
-
-    if (existingChat) {
-      setSelectedChat(existingChat);
-      setIsChatVisible(true);
-      setIsCreateChatModalOpen(false);
-      return;
-    }
-
-    try {
-      await createPersonalChat({ user_id: parseInt(createPersonalChatUserId) });
-      await fetchChats();
-      setIsCreateChatModalOpen(false);
-    } catch (e: any) {
-      console.error(e);
-    }
-  }
-
-  const handleCreateGroupChat = async () => {
-    if (!createGroupChatName.trim() || createGroupChatMembers.length === 0) return;
-    try {
-      await createGroupChat({ name: createGroupChatName, members: createGroupChatMembers.map(id => parseInt(id)) });
-      await fetchChats();
-      setIsCreateChatModalOpen(false);
-    } catch (e: any) {
-      console.error(e);
-    }
-  }
-
-  const handleAddMembers = async () => {
-    if (!selectedChat || addMembersList.length === 0) return;
-    try {
-      await addMembers(selectedChat.id, { members: addMembersList.map(id => parseInt(String(id))) });
-      await fetchChats();
-      await refreshGroupInfo(selectedChat.id, [
-        ...(selectedChat.members || []),
-        ...addMembersList.map(id => parseInt(String(id))),
-      ]);
-      setAddMembersList([]);
-      setIsAddMembersModalOpen(false);
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Не удалось добавить участников");
-    }
-  }
-
-  // Может ли текущий пользователь управлять составом группы: создатель группы
-  // или системный админ.
-  const canManageGroup = (chat: any): boolean => {
-    if (!chat?.is_group) return false;
-    if (getRoleCode(currentUser) === "system_admin") return true;
-    return String(chat.creator_id ?? "") === String(currentUser?.id ?? "-");
-  };
-
-  // Перечитать участников открытой карточки группы после добавления/удаления
-  const refreshGroupInfo = async (chatId: number, memberIds: number[]) => {
-    const unique = Array.from(new Set(memberIds));
-    const participants = await fetchGroupParticipants(unique);
-    setSelectedUserInfo((prev: any) =>
-      prev && prev.id === chatId
-        ? { ...prev, members: unique, member_count: unique.length, participants }
-        : prev
-    );
-    setSelectedChat((prev: any) => (prev && prev.id === chatId ? { ...prev, members: unique } : prev));
-  };
-
-  const handleRemoveMember = async (chat: any, userId: number) => {
-    if (!chat?.id) return;
-    try {
-      await removeMember(chat.id, userId);
-      await fetchChats();
-      await refreshGroupInfo(chat.id, (chat.members || []).filter((m: number) => m !== userId));
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Не удалось удалить участника", {
-        description: e?.response?.data?.message || "Только владелец группы или админ может удалять участников",
-      });
-    }
-  }
-
-  const handleLeaveChat = async () => {
-    if (!selectedChat) return;
-    try {
-      await leaveChat(selectedChat.id);
-      setSelectedChat(null);
-      await fetchChats();
-    } catch (e: any) {
-      console.error(e);
-    }
-  }
-
-  const handleDeleteChat = async () => {
-    if (!selectedChat) return;
-    try {
-      await deleteChat(selectedChat.id);
-      setSelectedChat(null);
-      await fetchChats();
-    } catch (e: any) {
-      console.error(e);
-    }
-  }
-
-  const handleShowUserInfo = async (chat: Chat) => {
-    if (chat.is_group) {
-      // For group chats, show group information with participants
-      const participants = await fetchGroupParticipants(chat.members || []);
-      
-      const groupInfo = {
-        id: chat.id,
-        name: chat.name || `Group ${chat.id}`,
-        is_group: true,
-        creator_id: (chat as any).creator_id,
-        members: chat.members || [],
-        member_count: chat.members?.length || 0,
-        created_at: chat.created_at,
-        description: `${chat.members?.length || 0} participants`,
-        type: 'group',
-        participants: participants // Add detailed participant information
-      };
-      setSelectedUserInfo(groupInfo);
-      setIsUserInfoModalOpen(true);
-      return;
-    }
-    
-    const otherMemberId = chat.members?.find(m => m?.toString() !== currentUser?.id?.toString());
-    if (!otherMemberId) return;
-    
-    const otherUserId = Number(otherMemberId);
-    
-    // Check cache first
-    if (userCache.has(otherUserId)) {
-      const user = userCache.get(otherUserId);
-      setSelectedUserInfo(user);
-      setIsUserInfoModalOpen(true);
-      return;
-    }
-
-    // Check users array
-    const otherUser = users.find(u => (u?.user_id || u?.id)?.toString() === otherMemberId.toString());
-    if (otherUser) {
-      setSelectedUserInfo(otherUser);
-      setIsUserInfoModalOpen(true);
-      return;
-    }
-
-    // Fetch user if not found
-    const fetchedUser = await fetchUserById(otherUserId);
-    if (fetchedUser) {
-      setSelectedUserInfo(fetchedUser);
-      setIsUserInfoModalOpen(true);
-    }
-  };
-
-  // New function to show user info by sender ID
-  const handleShowUserInfoBySenderId = async (senderId: number) => {
-    if (senderId.toString() === currentUser?.id?.toString()) return; // Don't show info for current user
-    
-    // Check cache first
-    if (userCache.has(senderId)) {
-      const user = userCache.get(senderId);
-      setSelectedUserInfo(user);
-      setIsUserInfoModalOpen(true);
-      return;
-    }
-
-    // Check users array
-    const user = users.find(u => (u?.user_id || u?.id)?.toString() === senderId.toString());
-    if (user) {
-      setSelectedUserInfo(user);
-      setIsUserInfoModalOpen(true);
-      return;
-    }
-
-    // Fetch user if not found
-    const fetchedUser = await fetchUserById(senderId);
-    if (fetchedUser) {
-      setSelectedUserInfo(fetchedUser);
-      setIsUserInfoModalOpen(true);
-    }
-  };
-
-  // Function to fetch all group participants' details
-  const fetchGroupParticipants = async (memberIds: number[]): Promise<any[]> => {
-    const participants = [];
-    
-    for (const memberId of memberIds) {
-      // Check cache first
-      if (userCache.has(memberId)) {
-        participants.push(userCache.get(memberId));
-        continue;
-      }
-
-      // Check users array
-      const user = users.find(u => (u?.user_id || u?.id)?.toString() === memberId.toString());
-      if (user) {
-        participants.push(user);
-        continue;
-      }
-
-      // Fetch user if not found
-      const fetchedUser = await fetchUserById(memberId);
-      if (fetchedUser) {
-        participants.push(fetchedUser);
-      }
-    }
-    
-    return participants;
-  };
-
-  // Function to handle viewing individual participant from group
-  const handleViewParticipant = (participant: any) => {
-    setPreviousUserInfo(selectedUserInfo); // Save current group info
-    setSelectedUserInfo(participant); // Show participant info
-  };
-
-  // Function to go back to previous view (group info)
-  const handleBackToGroup = () => {
-    if (previousUserInfo) {
-      setSelectedUserInfo(previousUserInfo);
-      setPreviousUserInfo(null);
-    }
-  };
-
-  const formatTimestamp = (timestamp: string) => {
-    if (!timestamp) return "";
-    try {
-      const date = new Date(timestamp);
-      if (isNaN(date.getTime())) return "";
-      return date.toLocaleTimeString("ru-RU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch (e) {
-      return "";
-    }
-  };
-
+  // общий счётчик непрочитанных — для пункта «Чат» в меню
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (chatsLoading) return;
+    const count = chats.reduce((s, c) => s + (c.unread_count || 0), 0);
+    window.dispatchEvent(new CustomEvent("kub:chat-unread", { detail: { count } }));
+  }, [chats, chatsLoading]);
 
-  const getChatName = (chat: Chat) => {
-    if (chat.is_group && chat.name) return chat.name;
-    const otherMemberId = chat.members?.find(m => m?.toString() !== currentUser?.id?.toString());
-
-    if (!otherMemberId) return chat.name || "Chat";
-
-    const otherUserId = Number(otherMemberId);
-    
-    // Check cache first
-    if (senderNames.has(otherUserId)) {
-      return senderNames.get(otherUserId);
+  const people = useMemo(() => {
+    const map = new Map<number, Person>();
+    for (const u of directory) map.set(u.user_id, u);
+    for (const c of chats) {
+      for (const p of c.member_profiles || []) map.set(p.user_id, { ...map.get(p.user_id), ...toPerson(p) });
+      if (c.counterparty) map.set(c.counterparty.user_id, { ...map.get(c.counterparty.user_id), ...toPerson(c.counterparty) });
     }
-
-    // Check users array
-    const otherUser = users.find(u => (u?.user_id || u?.id)?.toString() === otherMemberId.toString());
-    if (otherUser) {
-      return getUserDisplayName(otherUser);
+    for (const m of messages) {
+      if (m.sender_profile && !map.has(m.sender_id)) {
+        map.set(m.sender_id, { user_id: m.sender_id, name: m.sender_profile.display_name, avatar_url: m.sender_profile.avatar_url });
+      }
     }
+    return map;
+  }, [directory, chats, messages]);
 
-    return usersLoading ? "Loading..." : (chat.name || `User ${otherMemberId}`);
-  };
+  const selected = chats.find((c) => c.id === selectedId) || null;
 
-  const filteredChats = (chats || []).filter((chat) =>
-    getChatName(chat).toLowerCase().includes(searchTerm.toLowerCase())
+  const otherId = useCallback(
+    (c: Chat) => c.counterparty?.user_id ?? c.members?.find((id) => id !== meId) ?? 0,
+    [meId],
+  );
+  const titleOf = useCallback(
+    (c: Chat) => (c.is_group ? c.name || "Группа" : people.get(otherId(c))?.name || c.counterparty?.display_name || c.name || "Чат"),
+    [people, otherId],
+  );
+  const avatarOf = useCallback(
+    (c: Chat) => {
+      if (c.is_group) return { src: c.avatar_url, seed: c.id, online: false };
+      const p = people.get(otherId(c));
+      return { src: p?.avatar_url, seed: otherId(c), online: !!p?.online };
+    },
+    [people, otherId],
   );
 
-  const UserSelect = ({
-    users,
-    value,
-    onChange,
-    multiple = false,
-    placeholder = "Выберите пользователя..."
-  }: {
-    users: any[],
-    value: string | string[],
-    onChange: (val: string | string[]) => void,
-    multiple?: boolean,
-    placeholder?: string
-  }) => {
-    const [open, setOpen] = useState(false);
-    const [search, setSearch] = useState("");
+  const sortedChats = useMemo(() => {
+    const q = chatQuery.trim().toLowerCase();
+    return [...chats]
+      .filter((c) => !q || titleOf(c).toLowerCase().includes(q))
+      .sort((a, b) => lastTime(b) - lastTime(a));
+  }, [chats, chatQuery, titleOf]);
 
-    // Use the global getUserDisplayName function
+  const patchChat = useCallback((id: number, patch: Partial<Chat>) => {
+    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  }, []);
 
-    // Filter users based on search
-    const normalizedSearch = search.trim().toLowerCase();
-    const filteredUsers = users.filter((user) =>
-      getUserSearchText(user).includes(normalizedSearch)
-    );
+  const bumpChat = useCallback((m: Message) => {
+    setChats((prev) => prev.map((c) => {
+      if (c.id !== m.chat_id) return c;
+      const att = m.attachment_items?.[0]?.mime_type || "";
+      const kind = !m.attachment_items?.length && !m.attachments?.length ? "" :
+        att.startsWith("image/") ? "photo" : att.startsWith("video/") ? "video" : att.startsWith("audio/") ? "voice" : "file";
+      return { ...c, last_message_text: m.text, last_message_at: m.created_at, last_message_sender_id: m.sender_id, last_message_kind: kind as Chat["last_message_kind"] };
+    }));
+  }, []);
 
-    const handleSelect = (userId: string) => {
-      if (multiple) {
-        const currentValues = Array.isArray(value) ? value : [];
-        const newValues = currentValues.includes(userId)
-          ? currentValues.filter((v) => v !== userId)
-          : [...currentValues, userId];
-        onChange(newValues);
-      } else {
-        onChange(userId);
-        setOpen(false);
-      }
-    };
+  // ---------- открытие чата ----------
 
-    const displayValue = multiple
-      ? (Array.isArray(value) && value.length > 0
-        ? `${value.length} selected`
-        : placeholder)
-      : (users.find((u) => (u?.user_id || u?.id)?.toString() === value)
-        ? getUserDisplayName(users.find((u) => (u?.user_id || u?.id)?.toString() === value))
-        : placeholder);
+  useEffect(() => {
+    if (!selectedId) return;
+    const seq = ++loadSeq.current;
+    const chat = chats.find((c) => c.id === selectedId);
+    const unread = chat?.unread_count || 0;
+    setMessages([]);
+    setHasMore(false);
+    setReplyTo(null);
+    setEditing(null);
+    setPins([]);
+    setPinIdx(0);
+    setTyping({});
+    setSearchOpen(false);
+    setSearchQ("");
+    setSearchResults(null);
+    setNewBelow(0);
+    setAtBottom(true);
+    setUnreadFromId(null);
+    setMsgLoading(true);
+    try { window.history.replaceState(null, "", `/chat?chat=${selectedId}`); } catch { /* ignore */ }
 
-    return (
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            role="combobox"
-            aria-expanded={open}
-            className="w-full justify-between"
-          >
-            <span className="truncate">{displayValue}</span>
-            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[300px] p-0" align="start">
-          <Command shouldFilter={false}>
-            <CommandInput placeholder="Поиск участника..." onValueChange={setSearch} />
-            <CommandList>
-              <CommandEmpty>Пользователь не найден.</CommandEmpty>
-              <CommandGroup>
-                {filteredUsers.map((user) => {
-                  const userId = (user?.user_id || user?.id)?.toString() || '';
-                  const isSelected = multiple
-                    ? (Array.isArray(value) && value.includes(userId))
-                    : value === userId;
-                  return (
-                    <CommandItem
-                      key={user?.user_id || user?.id || 'unknown'}
-                      value={getUserDisplayName(user)}
-                      onSelect={() => handleSelect(userId)}
-                    >
-                      <Check
-                        className={cn(
-                          "mr-2 h-4 w-4",
-                          isSelected ? "opacity-100" : "opacity-0"
-                        )}
-                      />
-                      {getUserDisplayName(user)}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
-    );
+    getMessages(selectedId, PAGE)
+      .then((list) => {
+        if (seq !== loadSeq.current) return;
+        const msgs = list.map(normalize);
+        // первое непрочитанное — среди чужих сообщений с конца
+        let firstUnread: number | null = null;
+        if (unread > 0) {
+          const others = msgs.filter((m) => m.sender_id !== meRef.current && !m.is_deleted);
+          const idx = others.length - unread;
+          firstUnread = others[Math.max(0, idx)]?.id ?? null;
+        }
+        setUnreadFromId(firstUnread);
+        pendingScroll.current = firstUnread ? "unread" : "bottom";
+        stickRef.current = !firstUnread;
+        setMsgLoading(false);
+        setMessages(msgs);
+        setHasMore(list.length >= PAGE);
+        const last = [...msgs].reverse().find((m) => m.id > 0);
+        if (last) markAsRead(selectedId, last.id).catch(() => {});
+        patchChat(selectedId, { unread_count: 0 });
+      })
+      .catch((e) => {
+        if (seq === loadSeq.current) toast.error(apiError(e, "Не удалось загрузить сообщения"));
+      })
+      .finally(() => seq === loadSeq.current && setMsgLoading(false));
+
+    getPins(selectedId).then((p) => seq === loadSeq.current && setPins(p)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  // ---------- прокрутка ----------
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const ps = pendingScroll.current;
+    if (!el || !ps || msgLoading) return;
+    pendingScroll.current = null;
+    if (ps === "bottom") el.scrollTop = el.scrollHeight;
+    else if (ps === "unread") {
+      const d = document.getElementById("unread-divider");
+      if (d) el.scrollTop = d.offsetTop - 60;
+      else el.scrollTop = el.scrollHeight;
+    } else el.scrollTop = el.scrollHeight - ps.prevHeight + ps.prevTop;
+  }, [messages, msgLoading, !!selected]);
+
+  // картинки догружаются и меняют высоту — держимся низа, если были внизу
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [selectedId, !!selected, msgLoading]);
+
+  const scrollToBottom = (smooth = true) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    setNewBelow(0);
   };
 
-  // Debug function to manually refresh messages
-  const debugRefreshMessages = () => {
-    console.log('Debug: Manually refreshing messages');
-    if (selectedChat) {
-      fetchMessages(selectedChat.id);
-    } else {
-      console.log('No selected chat to refresh messages for');
+  const loadOlder = useCallback(async () => {
+    const chatId = selectedRef.current;
+    if (!chatId || olderBusy.current) return;
+    const first = messagesRef.current.find((m) => m.id > 0);
+    if (!first) return;
+    olderBusy.current = true;
+    setLoadingOlder(true);
+    try {
+      const older = await getMessages(chatId, PAGE, first.id);
+      if (chatId !== selectedRef.current) return;
+      const el = scrollRef.current;
+      if (el) pendingScroll.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
+      setMessages((prev) => upsertSorted(prev, older));
+      setHasMore(older.length >= PAGE);
+    } catch {
+      /* попробуем при следующей прокрутке */
+    } finally {
+      olderBusy.current = false;
+      setLoadingOlder(false);
     }
+  }, []);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const bottom = dist < 80;
+    stickRef.current = bottom;
+    if (bottom !== atBottom) setAtBottom(bottom);
+    if (bottom && newBelow) setNewBelow(0);
+    if (el.scrollTop < 150 && hasMore && !olderBusy.current) loadOlder();
   };
 
-  // Test function to check message persistence
-  const debugTestMessagePersistence = async () => {
-    if (!selectedChat) {
-      console.log('No selected chat for persistence test');
+  const jumpTo = useCallback(async (id: number) => {
+    const chatId = selectedRef.current;
+    if (!chatId) return;
+    let found = messagesRef.current.some((m) => m.id === id);
+    if (!found) {
+      // догружаем историю, пока не найдём (до 20 страниц)
+      let acc = messagesRef.current;
+      let more = true;
+      for (let i = 0; i < 20 && more && !found; i++) {
+        const first = acc.find((m) => m.id > 0);
+        if (!first || first.id < id) break;
+        const older = await getMessages(chatId, PAGE, first.id).catch(() => [] as Message[]);
+        more = older.length >= PAGE;
+        acc = upsertSorted(acc, older);
+        found = acc.some((m) => m.id === id);
+      }
+      if (chatId !== selectedRef.current) return;
+      setMessages(acc);
+      setHasMore(more);
+    }
+    if (!found) {
+      toast.info("Сообщение не найдено");
       return;
     }
-    
-    console.log('=== MESSAGE PERSISTENCE TEST ===');
-    console.log('1. Fetching current messages...');
-    
-    // Get current messages
-    const beforeMessages = await getMessages(selectedChat.id, 50, 0);
-    console.log('Messages before test:', beforeMessages?.length || 0);
-    
-    // Send a test message
-    const testText = `Test message ${Date.now()}`;
-    console.log('2. Sending test message:', testText);
-    
-    try {
-      const sentMessage = await sendMessage(selectedChat.id, { text: testText, attachments: [] });
-      console.log('3. Message sent:', sentMessage);
-      
-      // Wait a moment then fetch again
-      setTimeout(async () => {
-        console.log('4. Fetching messages after sending...');
-        const afterMessages = await getMessages(selectedChat.id, 50, 0);
-        console.log('Messages after test:', afterMessages?.length || 0);
-        
-        // Check if our test message is in the list
-        const foundTestMessage = afterMessages?.find(msg => msg.text === testText);
-        console.log('Test message found in database:', !!foundTestMessage);
-        
-        if (!foundTestMessage) {
-          console.error('❌ MESSAGE NOT PERSISTED - Test message not found in database!');
-        } else {
-          console.log('✅ MESSAGE PERSISTED - Test message found in database');
+    stickRef.current = false;
+    setTimeout(() => {
+      document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      setHighlightId(id);
+      setTimeout(() => setHighlightId((h) => (h === id ? null : h)), 1800);
+    }, 60);
+  }, []);
+
+  // ---------- сокет ----------
+
+  const onSocket = useCallback((data: any) => {
+    if (!data || typeof data !== "object") return;
+    const chatId = selectedRef.current;
+    const me = meRef.current;
+    switch (data.type) {
+      case undefined:
+      case "message": {
+        if (!data.id || !data.chat_id) return;
+        const m = normalize(data as Message);
+        bumpChat(m);
+        if (m.chat_id !== chatId) return;
+        const exists = messagesRef.current.some((x) => x.id === m.id);
+        setMessages((prev) => upsertSorted(prev, [m]));
+        if (m.sender_id !== me) {
+          setTyping((t) => { const n = { ...t }; delete n[m.sender_id]; return n; });
+          if (document.visibilityState === "visible") markAsRead(m.chat_id, m.id).catch(() => {});
+          else patchChat(m.chat_id, { unread_count: 0 });
+          if (!exists && !stickRef.current) setNewBelow((n) => n + 1);
         }
-        console.log('=== END PERSISTENCE TEST ===');
-      }, 2000);
-      
-    } catch (error) {
-      console.error('Error in persistence test:', error);
+        return;
+      }
+      case "message:updated": {
+        const m = data.message as Message;
+        if (!m || data.chat_id !== chatId) return;
+        setMessages((prev) => applyEdit(prev, m.id, m.text, m.edited_at));
+        return;
+      }
+      case "message:deleted": {
+        if (data.chat_id !== chatId) return;
+        setMessages((prev) => prev.map((x) => (x.id === data.message_id ? { ...x, is_deleted: true, text: "", attachments: [], attachment_items: [], reactions: [] } : x)));
+        setPins((p) => p.filter((x) => x.message_id !== data.message_id));
+        return;
+      }
+      case "message:reactions": {
+        if (data.chat_id !== chatId) return;
+        setMessages((prev) => prev.map((x) => (x.id === data.message_id ? { ...x, reactions: data.reactions || [] } : x)));
+        return;
+      }
+      case "message:pinned":
+      case "message:unpinned": {
+        if (data.chat_id !== chatId) return;
+        const pinned = data.type === "message:pinned";
+        setMessages((prev) => prev.map((x) => (x.id === data.message_id ? { ...x, is_pinned: pinned } : x)));
+        getPins(data.chat_id).then((p) => selectedRef.current === data.chat_id && setPins(p)).catch(() => {});
+        return;
+      }
+      case "chat:read": {
+        if (data.chat_id !== chatId || data.user_id === me) return;
+        const upTo = Number(data.last_read_message_id || 0);
+        setMessages((prev) => prev.map((x) => (x.sender_id === me && x.id > 0 && x.id <= upTo && !x.is_read ? { ...x, is_read: true } : x)));
+        return;
+      }
+      case "typing": {
+        if (data.chat_id !== chatId || data.user_id === me) return;
+        setTyping((t) => ({ ...t, [data.user_id]: Date.now() + 4000 }));
+        return;
+      }
+      case "chat:updated": {
+        const patch: Partial<Chat> = {};
+        if (typeof data.name === "string") patch.name = data.name;
+        if (typeof data.avatar_url === "string") patch.avatar_url = data.avatar_url;
+        patchChat(data.chat_id, patch);
+        return;
+      }
+      default:
+        return;
+    }
+  }, [bumpChat, patchChat]);
+
+  const { send: wsSend } = useChatSocket(selectedId, onSocket);
+
+  // «печатает…» гаснет через 4 с без новых сигналов
+  useEffect(() => {
+    if (!Object.keys(typing).length) return;
+    const t = setInterval(() => {
+      setTyping((cur) => {
+        const now = Date.now();
+        const next = Object.fromEntries(Object.entries(cur).filter(([, exp]) => exp > now));
+        return Object.keys(next).length === Object.keys(cur).length ? cur : next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [typing]);
+
+  const onTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSent.current < 3000) return;
+    lastTypingSent.current = now;
+    wsSend({ type: "typing" });
+  }, [wsSend]);
+
+  // ---------- действия ----------
+
+  const myRole = selected?.my_role || (selected?.creator_id === meId ? "owner" : "member");
+  const isManager = myRole === "owner" || myRole === "admin";
+  const canManageGroup = !!selected?.is_group && (isManager || isSysAdmin);
+  const canPin = !!selected && (!selected.is_group || isManager || isSysAdmin);
+
+  const handleSend = useCallback(async ({ text, files, mentionIds }: { text: string; files: File[]; mentionIds: number[] }) => {
+    const chatId = selectedRef.current;
+    if (!chatId) return false;
+    const quote = replyTo;
+    const tempId = -Date.now();
+    const temp: Message = {
+      id: tempId,
+      chat_id: chatId,
+      sender_id: meRef.current,
+      text: text || (files.length ? `📎 Отправка файлов: ${files.length}…` : ""),
+      attachments: [],
+      created_at: new Date().toISOString(),
+      pending: true,
+      reply_to_id: quote?.id,
+      reply_to: quote ? {
+        id: quote.id, sender_id: quote.sender_id, sender_name: people.get(quote.sender_id)?.name || "",
+        text: quote.text, is_deleted: false,
+      } : null,
+      mention_ids: mentionIds,
+    };
+    setReplyTo(null);
+    setUnreadFromId(null);
+    pendingScroll.current = "bottom";
+    stickRef.current = true;
+    setMessages((prev) => [...prev, temp]);
+    try {
+      const atts: MessageAttachment[] = [];
+      for (const f of files) atts.push(await uploadAttachment(chatId, f));
+      const res = await sendMessage(chatId, {
+        text,
+        attachments: atts.map((a) => a.url),
+        attachment_ids: atts.map((a) => a.id),
+        reply_to_id: quote?.id,
+        mention_ids: mentionIds.length ? mentionIds : undefined,
+      });
+      if (selectedRef.current === chatId) {
+        setMessages((prev) => upsertSorted(prev.filter((m) => m.id !== tempId), [res]));
+      }
+      bumpChat(normalize(res));
+      return true;
+    } catch (e) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      if (quote) setReplyTo(quote);
+      toast.error(apiError(e, "Сообщение не отправлено"));
+      return false;
+    }
+  }, [replyTo, people, bumpChat]);
+
+  const handleVoice = useCallback((file: File) => {
+    handleSend({ text: "", files: [file], mentionIds: [] });
+  }, [handleSend]);
+
+  const handleEditSave = useCallback(async (text: string) => {
+    const chatId = selectedRef.current;
+    const target = editing;
+    if (!chatId || !target) return false;
+    try {
+      const res = await editMessage(chatId, target.id, text);
+      setMessages((prev) => applyEdit(prev, target.id, res?.text ?? text, res?.edited_at));
+      return true;
+    } catch (e) {
+      toast.error(apiError(e, "Не удалось изменить сообщение"));
+      return false;
+    }
+  }, [editing]);
+
+  const doDelete = async (m: Message, forMe: boolean) => {
+    const chatId = selectedRef.current;
+    if (!chatId) return;
+    try {
+      await deleteMessage(chatId, m.id, forMe);
+      if (forMe) setMessages((prev) => prev.filter((x) => x.id !== m.id));
+      else setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, is_deleted: true, text: "", attachments: [], attachment_items: [], reactions: [] } : x)));
+      if (editing?.id === m.id) setEditing(null);
+      if (replyTo?.id === m.id) setReplyTo(null);
+    } catch (e) {
+      toast.error(apiError(e, "Не удалось удалить сообщение"));
+    } finally {
+      setDeleteMsg(null);
     }
   };
 
-  // Make debug functions available in console
+  const canDeleteForAll = (m: Message) => m.sender_id === meId || isManager;
+  // пока окно удаления закрывается, показываем в нём то же сообщение
+  const lastDeleteRef = useRef<Message | null>(null);
+  if (deleteMsg) lastDeleteRef.current = deleteMsg;
+  const shownDelete = deleteMsg || lastDeleteRef.current;
+
+  const actions: MessageActions = useMemo(() => ({
+    onReply: (m) => { setEditing(null); setReplyTo(m); },
+    onForward: (m) => setForwardMsg(m),
+    onEdit: (m) => { setReplyTo(null); setEditing(m); },
+    onDelete: (m) => setDeleteMsg(m),
+    onPin: async (m) => {
+      const chatId = selectedRef.current;
+      if (!chatId) return;
+      try {
+        if (m.is_pinned) await unpinMessage(chatId, m.id);
+        else await pinMessage(chatId, m.id);
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, is_pinned: !m.is_pinned } : x)));
+        setPins(await getPins(chatId));
+        setPinIdx(0);
+      } catch (e) {
+        toast.error(apiError(e, "Не удалось закрепить"));
+      }
+    },
+    onReact: async (m, emoji) => {
+      const chatId = selectedRef.current;
+      if (!chatId || m.id <= 0) return;
+      const mine = (m.reactions || []).find((r) => r.user_ids.includes(meRef.current))?.emoji;
+      try {
+        const reactions = mine === emoji ? await removeReaction(chatId, m.id) : await reactToMessage(chatId, m.id, emoji);
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, reactions } : x)));
+      } catch (e) {
+        toast.error(apiError(e, "Не удалось поставить реакцию"));
+      }
+    },
+    onCopy: (m) => {
+      navigator.clipboard?.writeText(m.text || "").then(() => toast.success("Текст скопирован")).catch(() => {});
+    },
+    onJumpTo: (id) => jumpTo(id),
+    onOpenImage: (att) => {
+      const images = messagesRef.current
+        .filter((m) => !m.is_deleted)
+        .flatMap((m) => (m.attachment_items || []).filter((a) => a.mime_type.startsWith("image/")));
+      const index = Math.max(0, images.findIndex((a) => a.url === att.url));
+      setLightbox({ images: images.length ? images : [att], index });
+    },
+    onOpenProfile: (userId) => { setInfoPersonId(userId); setInfoOpen(true); },
+  }), [jumpTo]);
+
+  const editLast = () => {
+    const last = [...messagesRef.current].reverse().find((m) => m.sender_id === meId && !m.is_deleted && m.text && !m.forwarded_from_user_id && m.id > 0);
+    if (last) { setReplyTo(null); setEditing(last); }
+  };
+
+  const forwardTo = async (chatIds: number[]) => {
+    if (!forwardMsg) return;
+    let ok = 0;
+    for (const id of chatIds) {
+      try {
+        const res = await sendMessage(id, { text: "", attachments: [], forward_message_id: forwardMsg.id });
+        ok++;
+        bumpChat(normalize(res));
+        if (id === selectedRef.current) {
+          pendingScroll.current = "bottom";
+          setMessages((prev) => upsertSorted(prev, [res]));
+        }
+      } catch (e) {
+        toast.error(apiError(e, "Не удалось переслать"));
+      }
+    }
+    if (ok) toast.success(ok === 1 ? "Сообщение переслано" : `Переслано в ${ok} чата`);
+    setForwardMsg(null);
+  };
+
+  const openPersonal = async (u: DirectoryUser) => {
+    try {
+      const existing = u.existing_personal_chat_id || chats.find((c) => !c.is_group && c.members?.includes(u.user_id))?.id;
+      if (existing) {
+        if (!chats.some((c) => c.id === existing)) await fetchChats(true);
+        setSelectedId(existing);
+      } else {
+        const chat = await createPersonalChat({ user_id: u.user_id });
+        await fetchChats(true);
+        setSelectedId(chat.id);
+      }
+      setNewChatOpen(false);
+    } catch (e) {
+      toast.error(apiError(e, "Не удалось открыть чат"));
+    }
+  };
+
+  const createGroup = async (name: string, ids: number[]) => {
+    try {
+      const chat = await createGroupChat({ name, members: ids });
+      await fetchChats(true);
+      setSelectedId(chat.id);
+      setNewChatOpen(false);
+      toast.success("Группа создана");
+    } catch (e) {
+      toast.error(apiError(e, "Не удалось создать группу"));
+    }
+  };
+
+  const addToGroup = async (ids: number[]) => {
+    if (!selected) return;
+    try {
+      await addMembers(selected.id, { members: ids });
+      patchChat(selected.id, { members: [...new Set([...(selected.members || []), ...ids])] });
+      fetchChats(true);
+      setAddOpen(false);
+      toast.success("Участники добавлены");
+    } catch (e) {
+      toast.error(apiError(e, "Не удалось добавить участников"));
+    }
+  };
+
+  const askRemoveMember = (userId: number) => {
+    if (!selected) return;
+    const chatId = selected.id;
+    setConfirm({
+      title: "Удалить из группы?",
+      text: `${people.get(userId)?.name || "Сотрудник"} больше не увидит переписку группы.`,
+      action: "Удалить",
+      run: async () => {
+        try {
+          await removeMember(chatId, userId);
+          setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, members: c.members.filter((x) => x !== userId) } : c)));
+          fetchChats(true);
+        } catch (e) {
+          toast.error(apiError(e, "Не удалось удалить участника"));
+        }
+      },
+    });
+  };
+
+  const askLeave = () => {
+    if (!selected) return;
+    const chatId = selected.id;
+    setConfirm({
+      title: "Покинуть группу?",
+      text: "Вы перестанете получать сообщения этой группы.",
+      action: "Покинуть",
+      run: async () => {
+        try {
+          await leaveChat(chatId);
+          setChats((prev) => prev.filter((c) => c.id !== chatId));
+          setSelectedId(null);
+          setInfoOpen(false);
+        } catch (e) {
+          toast.error(apiError(e, "Не удалось выйти из группы"));
+        }
+      },
+    });
+  };
+
+  const askDeleteChat = () => {
+    if (!selected) return;
+    const chatId = selected.id;
+    setConfirm({
+      title: "Удалить чат?",
+      text: "Переписка будет удалена для всех участников. Отменить это нельзя.",
+      action: "Удалить чат",
+      run: async () => {
+        try {
+          await deleteChat(chatId);
+          setChats((prev) => prev.filter((c) => c.id !== chatId));
+          setSelectedId(null);
+        } catch (e) {
+          toast.error(apiError(e, "Не удалось удалить чат"));
+        }
+      },
+    });
+  };
+
+  // поиск по сообщениям открытого чата
   useEffect(() => {
-    (window as any).debugRefreshMessages = debugRefreshMessages;
-    (window as any).debugTestMessagePersistence = debugTestMessagePersistence;
-    console.log('Debug functions available: debugRefreshMessages(), debugTestMessagePersistence()');
-  }, [selectedChat]);
+    if (!searchOpen || !selectedId) return;
+    const q = searchQ.trim();
+    if (q.length < 2) { setSearchResults(null); return; }
+    const t = setTimeout(() => {
+      searchMessages(selectedId, q).then(setSearchResults).catch(() => setSearchResults([]));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchQ, searchOpen, selectedId]);
+
+  // ---------- вывод ----------
+
+  const typingNames = Object.keys(typing).map((id) => shortName(people.get(Number(id))?.name) || "Кто-то");
+  const counterparty = selected && !selected.is_group ? people.get(otherId(selected)) : undefined;
+  const memberPeople = (selected?.members || []).map((id) => people.get(id) || { user_id: id, name: `Сотрудник ${id}` });
+  const onlineMembers = memberPeople.filter((p) => p.online || p.user_id === meId).length;
+
+  let statusLine = "";
+  if (selected) {
+    if (typingNames.length) {
+      statusLine = selected.is_group ? `${typingNames.join(", ")} печата${typingNames.length > 1 ? "ют" : "ет"}…` : "печатает…";
+    } else if (selected.is_group) {
+      const n = selected.members?.length || 0;
+      statusLine = `${n} участн${n % 10 === 1 && n % 100 !== 11 ? "ик" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "ика" : "иков"}${onlineMembers ? `, ${onlineMembers} в сети` : ""}`;
+    } else {
+      statusLine = formatPresence(counterparty?.online, counterparty?.last_seen);
+    }
+  }
+
+  const sortedPins = [...pins].sort((a, b) => new Date(b.pinned_at).getTime() - new Date(a.pinned_at).getTime());
+  const currentPin = sortedPins.length ? sortedPins[pinIdx % sortedPins.length] : null;
+
+  const previewOf = (c: Chat) => {
+    const kind = kindLabel(c.last_message_kind || "");
+    const body = c.last_message_text ? (kind ? `${kind.split(" ")[0]} ${c.last_message_text}` : c.last_message_text) : kind;
+    if (!body) return c.last_message_at && lastTime(c) > new Date(c.created_at).getTime() ? "Сообщение удалено" : "Нет сообщений";
+    if (c.last_message_sender_id === meId) return `Вы: ${body}`;
+    if (c.is_group && c.last_message_sender_id) {
+      const n = shortName(people.get(c.last_message_sender_id)?.name);
+      if (n) return `${n}: ${body}`;
+    }
+    return body;
+  };
+
+  const infoPerson = infoPersonId ? people.get(infoPersonId) || null : selected && !selected.is_group ? counterparty || null : null;
 
   return (
-    <div className="flex h-screen">
-      {/* Chat List */}
-      <div className={`
-        ${isChatVisible ? 'hidden' : 'flex'}
-        w-full flex-col bg-white border-r border-gray-200
-        md:flex md:w-80
-    `}>
-        <div className="p-4 border-b border-gray-200">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold">Чаты</h2>
-            <Dialog open={isCreateChatModalOpen} onOpenChange={setIsCreateChatModalOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" variant="ghost">
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>
-                    {selectedUserInfo?.is_group ? 'Информация о группе' : 'Информация о пользователе'}
-                  </DialogTitle>
-                </DialogHeader>
-                <Tabs defaultValue="personal">
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="personal">Личный</TabsTrigger>
-                    <TabsTrigger value="group">Групповой</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="personal">
-                    <div className="py-4">
-                      <Label htmlFor="user">Выберите пользователя</Label>
-                      <UserSelect
-                        users={users.filter(u => (u?.user_id || u?.id)?.toString() !== currentUser?.id)}
-                        value={createPersonalChatUserId || ""}
-                        onChange={(val) => setCreatePersonalChatUserId(val as string)}
-                        placeholder="Поиск..."
-                      />
-                    </div>
-                    <DialogFooter>
-                      <DialogClose asChild><Button variant="ghost">Отмена</Button></DialogClose>
-                      <Button onClick={handleCreatePersonalChat}>
-                        {createPersonalChatUserId && (chats || []).some(c =>
-                          !c.is_group &&
-                          c.members?.includes(parseInt(createPersonalChatUserId)) &&
-                          c.members?.length === 2
-                        )
-                          ? "Перейти в чат"
-                          : "Создать"
-                        }
-                      </Button>
-                    </DialogFooter>
-                  </TabsContent>
-                  <TabsContent value="group">
-                    <div className="py-4 space-y-4">
-                      <div>
-                        <Label htmlFor="group-name">Название группы</Label>
-                        <Input id="group-name" value={createGroupChatName} onChange={e => setCreateGroupChatName(e.target.value)} />
-                      </div>
-                      <div>
-                        <Label>Участники</Label>
-                        <div className="space-y-2">
-                          {usersLoading ? (
-                            <div>Загрузка...</div>
-                          ) : (
-                            <UserSelect
-                              users={users.filter(u => (u?.user_id || u?.id)?.toString() !== currentUser?.id)}
-                              value={createGroupChatMembers.map(String)}
-                              onChange={(val) => setCreateGroupChatMembers(val as string[])}
-                              multiple
-                              placeholder="Выберите участников..."
-                            />
-                          )}
-                          {createGroupChatMembers.length > 0 && (
-                            <div className="flex flex-wrap gap-2 mt-2">
-                              {createGroupChatMembers.map(id => {
-                                const user = users.find(u => (u?.user_id || u?.id)?.toString() === id);
-                                return user ? (
-                                  <Badge key={id} variant="secondary" className="flex items-center gap-1">
-                                    {getUserDisplayName(user)}
-                                    <X
-                                      className="h-3 w-3 cursor-pointer hover:text-red-500"
-                                      onClick={() => setCreateGroupChatMembers(prev => prev.filter(m => m !== id))}
-                                    />
-                                  </Badge>
-                                ) : null;
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <DialogFooter>
-                      <DialogClose asChild><Button variant="ghost">Отмена</Button></DialogClose>
-                      <Button onClick={handleCreateGroupChat}>Создать группу</Button>
-                    </DialogFooter>
-                  </TabsContent>
-                </Tabs>
-              </DialogContent>
-            </Dialog>
+    <div className="flex h-full min-h-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      {/* ===== список чатов ===== */}
+      <aside className={cn("min-h-0 w-full flex-col border-r border-gray-200 md:flex md:w-80 lg:w-96", selectedId ? "hidden" : "flex")}>
+        <div className="flex items-center gap-2 border-b border-gray-200 p-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input className="h-9 rounded-full bg-gray-50 pl-9" placeholder="Поиск чатов" value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} />
           </div>
-          <div className="relative">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-            <Input
-              placeholder="Поиск чатов..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
-            />
-          </div>
+          <Button size="icon" className="h-9 w-9 shrink-0 rounded-full" title="Новый чат" onClick={() => setNewChatOpen(true)}>
+            <Plus className="h-4 w-4" />
+          </Button>
         </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          <div className="p-2">
-            {chatsLoading && <div className="py-4 text-center">Загрузка чатов...</div>}
-            {chatsError && (
-              <div className="py-2 text-red-600 text-center">{chatsError}</div>
-            )}
-            {!chatsLoading && !chatsError && (
-              (chats || []).length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-8 text-center mt-10">
-                  <MessageSquare className="h-10 w-10 text-gray-300 mb-3" />
-                  <p className="text-gray-500 font-medium">Чатов пока нет</p>
-                  <p className="text-sm text-gray-400">Начните свое первое общение!</p>
-                </div>
-              ) : filteredChats.length === 0 ? (
-                <div className="p-4 text-center text-gray-500">Чаты не найдены</div>
-              ) : (
-                filteredChats.map((chat) => (
-                  <div
-                    key={chat.id}
-                    onClick={() => {
-                      setSelectedChat(chat);
-                      setIsChatVisible(true);
-                    }}
-                    className={`p-3 rounded-xl cursor-pointer transition-colors ${selectedChat?.id === chat.id
-                      ? "bg-blue-50"
-                      : "hover:bg-gray-50"
-                      }`}
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div className="relative">
-                        <Avatar className="h-10 w-10">
-                          <AvatarImage src={''} />
-                          <AvatarFallback>
-                            {chat.is_group ? <Users className="h-5 w-5" /> : <UserIcon className="h-5 w-5" />}
-                          </AvatarFallback>
-                        </Avatar>
-                        {chat.online && (
-                          <div
-                            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white bg-green-500`}
-                          />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-medium text-sm truncate">
-                            {getChatName(chat)}
-                          </h3>
-                          <span className="text-xs text-gray-500">
-                            {formatTimestamp(chat.last_message_at)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm text-gray-600 truncate">
-                            {chat.last_message_text || "Нет сообщений"}
-                          </p>
-                          {chat.unread_count > 0 && (
-                            <Badge variant="destructive" className="text-xs">
-                              {chat.unread_count}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Chat Area */}
-      <div className={`
-        ${isChatVisible ? 'flex' : 'hidden'}
-        flex-1 flex-col
-        md:flex
-    `}>
-        {
-          selectedChat ? (
-            <>
-              {/* Chat Header */}
-              <div className="p-4 bg-white border-b border-gray-200">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setIsChatVisible(false)}>
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                      </svg>
-                    </Button>
-                    <div className="relative">
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-10 w-10 rounded-full hover:bg-gray-100"
-                              onClick={() => handleShowUserInfo(selectedChat)}
-                            >
-                              <Avatar className="h-10 w-10">
-                                <AvatarImage src={''} />
-                                <AvatarFallback>
-                                  {selectedChat.is_group ? <Users className="h-5 w-5" /> : <UserIcon className="h-5 w-5" />}
-                                </AvatarFallback>
-                              </Avatar>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>{selectedChat.is_group ? 'View group information' : 'View user information'}</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                      {selectedChat.online && (
-                        <div
-                          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white bg-green-500`}
-                        />
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="font-medium">{getChatName(selectedChat)}</h3>
-                      <p className="text-sm text-gray-600">
-                        {selectedChat.is_group
-                          ? `${selectedChat.members?.length || 0} участников`
-                          : (() => {
-                            const otherMemberId = selectedChat.members?.find(m => m?.toString() !== currentUser?.id?.toString());
-                            const status = selectedChat.member_statuses?.find(s => s.user_id === otherMemberId);
-                            return status?.is_online ? <span className="text-green-600">В сети</span> : 'Не в сети';
-                          })()
-                        }
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="sm" variant="ghost">
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        {selectedChat.is_group && <DropdownMenuItem onClick={() => setIsAddMembersModalOpen(true)}><UserPlus className="h-4 w-4 mr-2" />Добавить участников</DropdownMenuItem>}
-                        <DropdownMenuItem onClick={handleLeaveChat}><LogOut className="h-4 w-4 mr-2" />Покинуть чат</DropdownMenuItem>
-                        <DropdownMenuItem onClick={handleDeleteChat} className="text-red-500"><Trash2 className="h-4 w-4 mr-2" />Удалить чат</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              </div>
-
-              {/* Messages */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-gray-50">
-                <div className="space-y-4">
-                  {(() => {
-                    console.log('Rendering messages section:', { messagesLoading, messagesError, messagesLength: messages.length, messages });
-                    return null;
-                  })()}
-                  {messagesLoading && (
-                    <div className="py-4 text-center">Загрузка сообщений...</div>
-                  )}
-                  {messagesError && (
-                    <div className="py-2 text-red-600 text-center">{messagesError}</div>
-                  )}
-                  {!messagesLoading &&
-                    !messagesError &&
-                    (messages.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-8 text-center">
-                        <MessageCircle className="h-12 w-12 text-gray-300 mb-4" />
-                        <p className="text-gray-500 font-medium">Нет сообщений</p>
-                        <p className="text-sm text-gray-400">Начните диалог первым сообщением!</p>
-                      </div>
-                    ) : (
-                      messages.reduce((acc: React.ReactNode[], msg, index) => {
-                        console.log('Rendering message:', msg, 'index:', index);
-                        const currentUserId = getCurrentUserId();
-                        const isCurrentUser = msg?.sender_id?.toString() === currentUserId?.toString();
-                        console.log('Message alignment check:', {
-                          messageSenderId: msg?.sender_id,
-                          currentUserId: currentUserId,
-                          isCurrentUser,
-                          messageText: msg.text?.substring(0, 20)
-                        });
-
-                      // Date Separator Logic
-                      const messageDate = new Date(msg.created_at);
-                      
-                      // Skip invalid dates
-                      if (isNaN(messageDate.getTime())) {
-                        console.warn('Invalid date for message:', msg);
-                        return acc;
-                      }
-                      
-                      const prevMessage = index > 0 ? messages[index - 1] : null;
-                      const prevMessageDate = prevMessage ? new Date(prevMessage.created_at) : null;
-
-                      let showDateSeparator = false;
-                      if (!prevMessageDate ||
-                        messageDate.getDate() !== prevMessageDate.getDate() ||
-                        messageDate.getMonth() !== prevMessageDate.getMonth() ||
-                        messageDate.getFullYear() !== prevMessageDate.getFullYear()) {
-                        showDateSeparator = true;
-                      }
-
-                      if (showDateSeparator) {
-                        let dateLabel = format(messageDate, 'd MMMM yyyy', { locale: ru });
-                        if (isToday(messageDate)) dateLabel = "Сегодня";
-                        else if (isYesterday(messageDate)) dateLabel = "Вчера";
-
-                        acc.push(
-                          <div key={`date-${msg.id}`} className="flex justify-center my-4">
-                            <span className="bg-gray-100 text-gray-500 text-xs px-3 py-1 rounded-full border border-gray-200 shadow-sm">
-                              {dateLabel}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      // Get sender name from cache
-                      const senderName = msg?.sender_id 
-                        ? (senderNames.get(msg.sender_id) || `User ${msg.sender_id}`)
-                        : "Unknown";
-                      
-                      console.log('Sender name debug:', {
-                        messageSenderId: msg?.sender_id,
-                        isCurrentUser,
-                        isGroupChat: selectedChat?.is_group,
-                        senderName: senderName,
-                        selectedChat: selectedChat,
-                        senderNamesCache: Array.from(senderNames.entries())
-                      });
-
-                      acc.push(
-                        <div
-                          key={msg.id}
-                          className={`flex flex-col ${isCurrentUser ? 'items-end' : 'items-start'} mb-3 w-full`}
-                        >
-                          {!isCurrentUser && (
-                            <button
-                              onClick={() => handleShowUserInfoBySenderId(msg.sender_id)}
-                              className="text-xs text-muted-foreground ml-2 mb-1 hover:text-blue-600 hover:underline cursor-pointer transition-colors"
-                            >
-                              {senderName}
-                            </button>
-                          )}
-                          <div
-                            className={`max-w-[85%] md:max-w-[70%] px-4 py-2 rounded-2xl shadow-sm relative ${isCurrentUser
-                              ? 'bg-blue-600 text-white rounded-tr-none ml-auto'
-                              : 'bg-white border border-gray-200 text-gray-800 rounded-tl-none mr-auto'
-                              }`}
-                          >
-                            {msg.text && (
-                              <p className="whitespace-pre-wrap break-words leading-relaxed text-sm pr-12 pb-1">
-                                {msg.text}
-                              </p>
-                            )}
-
-                            {/* Вложения: фото, видео, голосовые, документы */}
-                            {attachmentsOf(msg).length > 0 && (
-                              <div className="mt-1 space-y-2 pb-4">
-                                {attachmentsOf(msg).map((att, index) => (
-                                  <ChatAttachmentView key={`${att.url}-${index}`} att={att} mine={isCurrentUser} />
-                                ))}
-                              </div>
-                            )}
-
-                            <div className="flex justify-end items-center gap-1 absolute bottom-1 right-2">
-                              <span className={`text-[10px] ${isCurrentUser ? "text-blue-100 opacity-80" : "text-gray-400"}`}>
-                                {(() => {
-                                  try {
-                                    const msgDate = new Date(msg.created_at);
-                                    return isNaN(msgDate.getTime()) ? '' : format(msgDate, 'HH:mm');
-                                  } catch (e) {
-                                    return '';
-                                  }
-                                })()}
-                              </span>
-                              {isCurrentUser && (
-                                msg.is_read ? (
-                                  <CheckCheck className="h-3 w-3 text-blue-200" />
-                                ) : (
-                                  <Check className="h-3 w-3 text-blue-200 opacity-70" />
-                                )
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                      return acc;
-                    }, []))
-                  )}
-                  <div ref={messagesEndRef} />
-                </div>
-              </div>
-
-              {/* Message Input */}
-              <div className="p-4 bg-white border-t border-gray-200">
-                <div className="flex items-center space-x-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept={CHAT_FILE_ACCEPT}
-                    className="hidden"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files || []);
-                      e.target.value = "";
-                      handleFilesUpload(files);
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    type="button"
-                    title="Прикрепить фото, видео или документ"
-                    disabled={uploading}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Paperclip className={`h-4 w-4 ${uploading ? "animate-pulse" : ""}`} />
-                  </Button>
-                  <div className="flex-1 relative">
-                    <Input
-                      placeholder="Введите сообщение..."
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      onKeyPress={(e) => e.key === 'Enter' && handleSendMessage(message)}
-                      className="pr-10"
-                    />
-                    <EmojiPicker onPick={(emoji) => setMessage((m) => m + emoji)} />
-                  </div>
-                  {message.trim() ? (
-                    <Button onClick={() => handleSendMessage(message)}>
-                      <Send className="h-4 w-4" />
-                    </Button>
-                  ) : (
-                    <VoiceRecorder onRecorded={(file) => handleFilesUpload([file])} disabled={uploading} />
-                  )}
-                </div>
-              </div>
-            </>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {chatsLoading ? (
+            <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
+          ) : sortedChats.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm text-gray-500">
+              {chatQuery ? "Ничего не нашли" : "Чатов пока нет"}
+              {!chatQuery && <Button variant="link" className="block w-full" onClick={() => setNewChatOpen(true)}>Начать переписку</Button>}
+            </div>
           ) : (
-            <div className="flex-1 flex items-center justify-center bg-gray-50">
-              <div className="text-center">
-                <MessageCircle className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">
-                  Выберите чат
-                </h3>
-                <p className="text-gray-600">
-                  Выберите чат из списка, чтобы начать общение
-                </p>
-              </div>
-            </div>
-          )}
-      </div>
-      {selectedChat && <Dialog open={isAddMembersModalOpen} onOpenChange={setIsAddMembersModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Добавить участников</DialogTitle>
-          </DialogHeader>
-          <div className="py-2">
-            <Label>Выберите участников</Label>
-            {/* Нативный скролл-контейнер: колёсико работает всегда, а список
-                больше не вываливается за пределы модалки (баг на фото 1). */}
-            <div className="mt-2 max-h-[50vh] space-y-1 overflow-y-auto rounded-md border p-2">
-              {usersLoading ? (
-                <div className="p-3 text-sm text-muted-foreground">Загрузка...</div>
-              ) : (() => {
-                const candidates = users.filter(
-                  u => String(u?.user_id || u?.id) !== String(currentUser?.id) &&
-                    !(selectedChat.members || []).includes(parseInt(String(u?.user_id || u?.id)))
-                );
-                if (candidates.length === 0) {
-                  return <div className="p-3 text-sm text-muted-foreground">Все пользователи уже в группе</div>;
-                }
-                return candidates.map(user => {
-                  const uid = String(user?.user_id || user?.id);
-                  const checked = addMembersList.includes(uid);
-                  return (
-                    <label
-                      key={uid}
-                      htmlFor={`add-user-${uid}`}
-                      className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-slate-50"
-                    >
-                      <Checkbox
-                        id={`add-user-${uid}`}
-                        checked={checked}
-                        onCheckedChange={(v) =>
-                          setAddMembersList(v === true
-                            ? [...addMembersList, uid]
-                            : addMembersList.filter(id => id !== uid))
-                        }
-                      />
-                      <span className="text-sm">{getUserDisplayName(user)}</span>
-                    </label>
-                  );
-                });
-              })()}
-            </div>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button variant="ghost" onClick={() => setAddMembersList([])}>Отмена</Button></DialogClose>
-            <Button onClick={handleAddMembers} disabled={addMembersList.length === 0}>
-              Добавить{addMembersList.length > 0 ? ` (${addMembersList.length})` : ""}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>}
-
-      {/* User Info Modal */}
-      <Dialog open={isUserInfoModalOpen} onOpenChange={setIsUserInfoModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {selectedUserInfo?.is_group ? 'Информация о группе' : 'Информация о пользователе'}
-            </DialogTitle>
-          </DialogHeader>
-          {selectedUserInfo && (
-            <div className="space-y-6">
-              {/* Avatar and Basic Info */}
-              <div className="flex flex-col items-center space-y-4">
-                <Avatar className="h-20 w-20">
-                  <AvatarImage src={''} />
-                  <AvatarFallback className="text-lg">
-                    {selectedUserInfo.is_group ? (
-                      <Users className="h-8 w-8" />
-                    ) : (
-                      (() => {
-                        const displayName = getUserDisplayName(selectedUserInfo);
-                        const initials = displayName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
-                        return initials || 'U';
-                      })()
-                    )}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="text-center">
-                  <h3 className="text-lg font-semibold">
-                    {selectedUserInfo.is_group ? selectedUserInfo.name : getUserDisplayName(selectedUserInfo)}
-                  </h3>
-                  {selectedUserInfo.is_group ? (
-                    <p className="text-sm text-muted-foreground">
-                      {selectedUserInfo.member_count} participants
-                    </p>
-                  ) : (
-                    selectedUserInfo.email && (
-                      <p className="text-sm text-muted-foreground">{selectedUserInfo.email}</p>
-                    )
-                  )}
-                </div>
-              </div>
-
-              {/* Contact Information */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-medium text-muted-foreground">
-                  {selectedUserInfo.is_group ? 'Group Information' : 'Contact Information'}
-                </h4>
-                <div className="space-y-3">
-                  {selectedUserInfo.is_group ? (
-                    <>
-                      <div className="flex items-center space-x-3">
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">{selectedUserInfo.member_count} participants</span>
-                      </div>
-                      <div className="flex items-center space-x-3">
-                        <Building2 className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">Group Chat</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {selectedUserInfo.email && (
-                        <div className="flex items-center space-x-3">
-                          <Mail className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">{selectedUserInfo.email}</span>
-                        </div>
-                      )}
-                      {selectedUserInfo.phone && (
-                        <div className="flex items-center space-x-3">
-                          <Phone className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">{selectedUserInfo.phone}</span>
-                        </div>
-                      )}
-                      {selectedUserInfo.company_name && (
-                        <div className="flex items-center space-x-3">
-                          <Building2 className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">{selectedUserInfo.company_name}</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Group Participants */}
-              {selectedUserInfo.is_group && selectedUserInfo.participants && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-medium text-muted-foreground">Участники</h4>
-                    {canManageGroup(selectedUserInfo) && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => { setSelectedChat(selectedUserInfo); setAddMembersList([]); setIsAddMembersModalOpen(true); }}
-                      >
-                        <UserPlus className="mr-1.5 h-4 w-4" /> Добавить
-                      </Button>
-                    )}
-                  </div>
-                  <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {selectedUserInfo.participants.map((participant: any) => {
-                      const pid = parseInt(String(participant?.user_id || participant?.id));
-                      const isSelf = String(pid) === String(currentUser?.id);
-                      const isOwner = String(pid) === String(selectedUserInfo.creator_id ?? "");
-                      return (
-                      <div
-                        key={participant?.user_id || participant?.id || 'unknown'}
-                        className="flex items-center justify-between p-2 rounded-lg border border-gray-100 hover:bg-gray-50 transition-colors"
-                      >
-                        <div className="flex items-center space-x-3 min-w-0 cursor-pointer" onClick={() => handleViewParticipant(participant)}>
-                          <Avatar className="h-8 w-8">
-                            <AvatarImage src={''} />
-                            <AvatarFallback className="text-xs">
-                              {(() => {
-                                const displayName = getUserDisplayName(participant);
-                                const initials = displayName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase();
-                                return initials || 'U';
-                              })()}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium truncate">{getUserDisplayName(participant)}{isOwner && <span className="ml-1 text-xs text-muted-foreground">(владелец)</span>}</p>
-                            {participant.email && (
-                              <p className="text-xs text-muted-foreground truncate">{participant.email}</p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center space-x-2 shrink-0">
-                          {participant.is_online !== undefined && (
-                            <div className={`w-2 h-2 rounded-full ${participant.is_online ? 'bg-green-500' : 'bg-gray-400'}`}></div>
-                          )}
-                          {/* Удалить участника: только управляющий, не себя и не владельца */}
-                          {canManageGroup(selectedUserInfo) && !isSelf && !isOwner && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7 text-muted-foreground hover:text-red-600"
-                              title="Удалить из группы"
-                              onClick={(e) => { e.stopPropagation(); handleRemoveMember(selectedUserInfo, pid); }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    )})}
-                  </div>
-                </div>
-              )}
-
-              {/* Additional Information */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-medium text-muted-foreground">
-                  {selectedUserInfo.is_group ? 'Group Details' : 'Additional Information'}
-                </h4>
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-3">
-                    <UserIcon className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">ID: {selectedUserInfo.id}</span>
-                  </div>
-                  {selectedUserInfo.is_group ? (
-                    <>
-                      {selectedUserInfo.created_at && (
-                        <div className="flex items-center space-x-3">
-                          <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">
-                            Created: {new Date(selectedUserInfo.created_at).toLocaleDateString('ru-RU')}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex items-center space-x-3">
-                        <Building2 className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">Type: Group Chat</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {selectedUserInfo.bin_iin && (
-                        <div className="flex items-center space-x-3">
-                          <FileText className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">BIN/IIN: {selectedUserInfo.bin_iin}</span>
-                        </div>
-                      )}
-                      {selectedUserInfo.is_verified !== undefined && (
-                        <div className="flex items-center space-x-3">
-                          <CheckCircle className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">
-                            Status: {selectedUserInfo.is_verified ? 'Verified' : 'Not verified'}
-                          </span>
-                        </div>
-                      )}
-                      {selectedUserInfo.verified_at && (
-                        <div className="flex items-center space-x-3">
-                          <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-sm">
-                            Verified: {new Date(selectedUserInfo.verified_at).toLocaleDateString('ru-RU')}
-                          </span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Status */}
-              {!selectedUserInfo.is_group && (
-                <div className="flex items-center justify-center">
-                  <div className="flex items-center space-x-2">
-                    <div className={`w-2 h-2 rounded-full ${selectedUserInfo.is_online ? 'bg-green-500' : 'bg-gray-400'}`}></div>
-                    <span className="text-sm text-muted-foreground">
-                      {selectedUserInfo.is_online ? 'Online' : 'Offline'}
+            sortedChats.map((c) => {
+              const a = avatarOf(c);
+              const active = c.id === selectedId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedId(c.id)}
+                  className={cn("flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors", active ? "bg-blue-50" : "hover:bg-gray-50")}
+                >
+                  <ChatAvatar src={a.src} name={titleOf(c)} seed={a.seed} group={c.is_group} online={a.online} size={48} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">{titleOf(c)}</span>
+                      <span className={cn("shrink-0 text-xs", c.unread_count ? "text-blue-600" : "text-gray-400")}>{formatListTime(c.last_message_at)}</span>
                     </span>
-                  </div>
-                </div>
-              )}
-            </div>
+                    <span className="mt-0.5 flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{previewOf(c)}</span>
+                      {c.unread_count > 0 && (
+                        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white">
+                          {c.unread_count > 99 ? "99+" : c.unread_count}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })
           )}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="ghost">Закрыть</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </div>
+      </aside>
+
+      {/* ===== переписка ===== */}
+      <section
+        className={cn("relative min-h-0 min-w-0 flex-1 flex-col bg-[#eef2f7] md:flex", selectedId ? "flex" : "hidden")}
+        onDragOver={(e) => { if (selected && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
+        onDrop={(e) => {
+          if (!selected) return;
+          e.preventDefault();
+          setDragging(false);
+          const files = Array.from(e.dataTransfer.files || []);
+          if (files.length) composerRef.current?.addFiles(files);
+        }}
+      >
+        {!selected ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-gray-500">
+            {selectedId && chatsLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : (
+              <>
+                <MessageCircle className="h-12 w-12 text-gray-300" />
+                <p className="text-sm">Выберите чат или начните новый</p>
+                <Button variant="outline" onClick={() => setNewChatOpen(true)}><Plus className="mr-2 h-4 w-4" />Новый чат</Button>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* шапка */}
+            <header className="flex items-center gap-2 border-b border-gray-200 bg-white px-2 py-2 sm:px-3">
+              <Button size="icon" variant="ghost" className="h-9 w-9 md:hidden" onClick={() => setSelectedId(null)}>
+                <ArrowLeft className="h-5 w-5" />
+              </Button>
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => { setInfoPersonId(null); setInfoOpen(true); }}>
+                <ChatAvatar {...avatarOf(selected)} name={titleOf(selected)} group={selected.is_group} size={40} />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-gray-900">{titleOf(selected)}</span>
+                  <span className={cn("block truncate text-xs", typingNames.length || counterparty?.online ? "text-blue-600" : "text-gray-500")}>
+                    {statusLine}
+                  </span>
+                </span>
+              </button>
+              <Button size="icon" variant="ghost" className="h-9 w-9" title="Поиск по чату" onClick={() => setSearchOpen((v) => !v)}>
+                <Search className="h-5 w-5 text-gray-500" />
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="icon" variant="ghost" className="h-9 w-9"><MoreVertical className="h-5 w-5 text-gray-500" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onClick={() => { setInfoPersonId(null); setInfoOpen(true); }}>
+                    <Info className="mr-2 h-4 w-4" />{selected.is_group ? "О группе" : "О сотруднике"}
+                  </DropdownMenuItem>
+                  {canManageGroup && (
+                    <DropdownMenuItem onClick={() => setAddOpen(true)}><UserPlus className="mr-2 h-4 w-4" />Добавить участников</DropdownMenuItem>
+                  )}
+                  {selected.is_group && (
+                    <DropdownMenuItem onClick={askLeave}><LogOut className="mr-2 h-4 w-4" />Покинуть группу</DropdownMenuItem>
+                  )}
+                  {(!selected.is_group || myRole === "owner" || isSysAdmin) && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-red-600 focus:text-red-600" onClick={askDeleteChat}>
+                        <Trash2 className="mr-2 h-4 w-4" />Удалить чат
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </header>
+
+            {/* поиск по сообщениям */}
+            {searchOpen && (
+              <div className="relative z-10 border-b border-gray-200 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <Search className="h-4 w-4 shrink-0 text-gray-400" />
+                  <input
+                    autoFocus
+                    value={searchQ}
+                    onChange={(e) => setSearchQ(e.target.value)}
+                    onKeyDown={(e) => e.key === "Escape" && setSearchOpen(false)}
+                    placeholder="Поиск сообщений"
+                    className="flex-1 bg-transparent text-sm outline-none"
+                  />
+                  <button type="button" className="rounded-full p-1 text-gray-400 hover:bg-gray-100" onClick={() => { setSearchOpen(false); setSearchQ(""); }}>
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                {searchResults && (
+                  <div className="absolute left-0 right-0 top-full max-h-80 overflow-y-auto border-b border-gray-200 bg-white shadow-lg">
+                    {searchResults.length === 0 ? (
+                      <p className="px-4 py-3 text-sm text-gray-500">Ничего не нашли</p>
+                    ) : searchResults.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="block w-full px-4 py-2 text-left hover:bg-gray-50"
+                        onClick={() => { setSearchOpen(false); jumpTo(m.id); }}
+                      >
+                        <span className="flex justify-between text-xs text-gray-500">
+                          <span className="font-medium text-gray-700">{m.sender_id === meId ? "Вы" : people.get(m.sender_id)?.name || "Сотрудник"}</span>
+                          <span>{formatListTime(m.created_at)}</span>
+                        </span>
+                        <span className="block truncate text-sm">{m.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* закреплённое */}
+            {currentPin && (
+              <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-1.5">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={() => { jumpTo(currentPin.message_id); setPinIdx((i) => i + 1); }}
+                >
+                  <div className="flex h-8 flex-col gap-0.5">
+                    {sortedPins.slice(0, 4).map((p, i) => (
+                      <span key={p.message_id} className={cn("w-0.5 flex-1 rounded-full", i === pinIdx % sortedPins.length ? "bg-blue-600" : "bg-blue-200")} />
+                    ))}
+                  </div>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-blue-700">
+                      Закреплённое{sortedPins.length > 1 ? ` ${(pinIdx % sortedPins.length) + 1} из ${sortedPins.length}` : ""}
+                    </span>
+                    <span className="block truncate text-sm text-gray-700">{currentPin.text || kindLabel(currentPin.attachment_kind) || "Сообщение"}</span>
+                  </span>
+                </button>
+                {canPin && (
+                  <button
+                    type="button"
+                    title="Открепить"
+                    className="rounded-full p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                    onClick={() => actions.onPin({ id: currentPin.message_id, is_pinned: true } as Message)}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* сообщения */}
+            <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-4">
+              <div ref={contentRef} className="mx-auto flex min-h-full max-w-4xl flex-col justify-end">
+                {loadingOlder && <div className="flex justify-center py-2"><Loader2 className="h-4 w-4 animate-spin text-gray-400" /></div>}
+                {msgLoading ? (
+                  <div className="flex flex-1 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div>
+                ) : messages.length === 0 ? (
+                  <div className="flex flex-1 items-center justify-center">
+                    <p className="rounded-full bg-white/80 px-4 py-2 text-sm text-gray-500">Сообщений пока нет — напишите первым</p>
+                  </div>
+                ) : (
+                  messages.map((m, i) => {
+                    const prev = messages[i - 1];
+                    const next = messages[i + 1];
+                    const d = new Date(m.created_at);
+                    const newDay = !prev || !sameDay(new Date(prev.created_at), d);
+                    const gapPrev = prev ? d.getTime() - new Date(prev.created_at).getTime() : Infinity;
+                    const showSender = newDay || !prev || prev.sender_id !== m.sender_id || gapPrev > GROUP_GAP_MS;
+                    const tail = !next || next.sender_id !== m.sender_id || !sameDay(new Date(next.created_at), d) ||
+                      new Date(next.created_at).getTime() - d.getTime() > GROUP_GAP_MS;
+                    return (
+                      <div key={m.id}>
+                        {newDay && (
+                          <div className="sticky top-0 z-[1] my-3 flex justify-center">
+                            <span className="rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-gray-600 shadow-sm">{formatDayLabel(d)}</span>
+                          </div>
+                        )}
+                        {m.id === unreadFromId && (
+                          <div id="unread-divider" className="my-3 flex items-center gap-3">
+                            <span className="h-px flex-1 bg-blue-200" />
+                            <span className="text-xs font-medium text-blue-600">Непрочитанные сообщения</span>
+                            <span className="h-px flex-1 bg-blue-200" />
+                          </div>
+                        )}
+                        <MessageBubble
+                          msg={m}
+                          mine={m.sender_id === meId}
+                          meId={meId}
+                          isGroup={selected.is_group}
+                          showSender={showSender}
+                          tail={tail}
+                          sender={people.get(m.sender_id)}
+                          people={people}
+                          canDeleteForAll={canDeleteForAll(m)}
+                          canPin={canPin}
+                          highlighted={highlightId === m.id}
+                          actions={actions}
+                        />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {!atBottom && messages.length > 0 && (
+              <button
+                type="button"
+                title="Вниз"
+                onClick={() => scrollToBottom()}
+                className="absolute bottom-24 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md hover:bg-gray-50"
+              >
+                {newBelow > 0 ? (
+                  <>
+                    <ChevronDown className="h-5 w-5" />
+                    <span className="absolute -top-2 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full bg-blue-600 px-1 text-[11px] font-semibold text-white">{newBelow}</span>
+                  </>
+                ) : <ArrowDown className="h-5 w-5" />}
+              </button>
+            )}
+
+            {dragging && (
+              <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-blue-400 bg-blue-50/80 text-sm font-medium text-blue-700">
+                Отпустите, чтобы прикрепить файлы
+              </div>
+            )}
+
+            <ChatComposer
+              key={selected.id}
+              ref={composerRef}
+              chatId={selected.id}
+              isGroup={selected.is_group}
+              members={memberPeople.filter((p) => p.user_id !== meId)}
+              replyTo={replyTo}
+              editing={editing}
+              replyName={replyTo ? (replyTo.sender_id === meId ? "себе" : people.get(replyTo.sender_id)?.name) : undefined}
+              onCancel={() => { setReplyTo(null); setEditing(null); }}
+              onSend={handleSend}
+              onEditSave={handleEditSave}
+              onVoice={handleVoice}
+              onTyping={onTyping}
+              onEditLast={editLast}
+            />
+          </>
+        )}
+      </section>
+
+      {/* ===== диалоги ===== */}
+      <NewChatDialog
+        open={newChatOpen}
+        onOpenChange={setNewChatOpen}
+        users={directory}
+        meId={meId}
+        onPersonal={openPersonal}
+        onGroup={createGroup}
+      />
+      <AddMembersDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        users={directory}
+        excludeIds={[meId, ...(selected?.members || [])]}
+        onAdd={addToGroup}
+      />
+      <ForwardDialog
+        open={!!forwardMsg}
+        onOpenChange={(v) => !v && setForwardMsg(null)}
+        chats={sortedChats}
+        titleOf={titleOf}
+        avatarOf={avatarOf}
+        onForward={forwardTo}
+      />
+      <ChatInfoDialog
+        open={infoOpen}
+        onOpenChange={(v) => { setInfoOpen(v); if (!v) setInfoPersonId(null); }}
+        chat={selected}
+        person={infoPerson}
+        people={people}
+        meId={meId}
+        canManage={canManageGroup}
+        onAddMembers={() => setAddOpen(true)}
+        onRemoveMember={askRemoveMember}
+        onLeave={askLeave}
+        onOpenPerson={(id) => setInfoPersonId(id)}
+        onChanged={(patch) => selected && patchChat(selected.id, patch)}
+      />
+
+      <AlertDialog open={!!deleteMsg} onOpenChange={(v) => !v && setDeleteMsg(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить сообщение?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {shownDelete && canDeleteForAll(shownDelete)
+                ? "«У всех» — сообщение пропадёт у всех участников чата. «У себя» — только у вас."
+                : "Сообщение пропадёт только у вас, у остальных участников оно останется."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <Button variant="outline" onClick={() => deleteMsg && doDelete(deleteMsg, true)}>Удалить у себя</Button>
+            {shownDelete && canDeleteForAll(shownDelete) && (
+              <Button className="bg-red-600 hover:bg-red-700" onClick={() => deleteMsg && doDelete(deleteMsg, false)}>Удалить у всех</Button>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!confirm} onOpenChange={(v) => !v && setConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirm?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{confirm?.text}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction className="bg-red-600 hover:bg-red-700" onClick={async () => { const c = confirm; setConfirm(null); await c?.run(); }}>
+              {confirm?.action}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onIndex={(index) => setLightbox((l) => (l ? { ...l, index } : l))}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,16 +1,18 @@
 "use client";
 
-// Вложения, смайлики и голосовые во внутреннем чате (замечание 02.12.2026:
+// Вложения, смайлики и голосовые во внутреннем чате (замечания 02.12.2026:
 // сотрудники пересылали фото, видео и документы через телефоны — данные
-// утекали). Файлы скачиваются только с токеном сотрудника, поэтому ссылки
-// открываются через API, а не прямым адресом.
+// утекали; картинка открывалась отдельной вкладкой браузера). Файлы
+// скачиваются только с токеном сотрудника, поэтому ссылки открываются через
+// API, а не прямым адресом.
 
 import { useEffect, useRef, useState } from "react";
-import { Download, FileText, Mic, PlayCircle, Smile, Trash2, Send } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileText, Mic, PlayCircle, Smile, Trash2, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import api from "@/src/api/index";
 import type { MessageAttachment } from "@/src/models/chat.model";
+import { cn } from "@/lib/utils";
 
 /** Предел одного файла — как на сервере (nginx пропускает до 50 МБ). */
 export const CHAT_MAX_FILE_BYTES = 49 * 1024 * 1024;
@@ -23,7 +25,7 @@ export const CHAT_FILE_ACCEPT = [
 
 const blobCache = new Map<string, Promise<string>>();
 
-function loadBlobUrl(url: string): Promise<string> {
+export function loadBlobUrl(url: string): Promise<string> {
   let p = blobCache.get(url);
   if (!p) {
     p = api.get(url, { responseType: "blob" }).then((res) => URL.createObjectURL(res.data as Blob));
@@ -39,7 +41,7 @@ export function formatFileSize(bytes?: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
 }
 
-async function saveFile(att: MessageAttachment) {
+export async function saveFile(att: MessageAttachment) {
   const href = await loadBlobUrl(att.url);
   const a = document.createElement("a");
   a.href = href;
@@ -49,7 +51,7 @@ async function saveFile(att: MessageAttachment) {
   a.remove();
 }
 
-function kindOf(att: MessageAttachment): "image" | "video" | "audio" | "file" {
+export function kindOf(att: MessageAttachment): "image" | "video" | "audio" | "file" {
   const t = (att.mime_type || "").toLowerCase();
   if (t.startsWith("image/") && !t.includes("heic")) return "image";
   if (t.startsWith("video/")) return "video";
@@ -57,7 +59,26 @@ function kindOf(att: MessageAttachment): "image" | "video" | "audio" | "file" {
   return "file";
 }
 
-export function ChatAttachmentView({ att, mine }: { att: MessageAttachment; mine: boolean }) {
+/** Подпись вложения в списке чатов и цитатах. */
+export function kindLabel(kind?: string) {
+  switch (kind) {
+    case "photo": return "📷 Фото";
+    case "video": return "🎬 Видео";
+    case "voice": return "🎤 Голосовое";
+    case "file": return "📎 Файл";
+    default: return "";
+  }
+}
+
+export function ChatAttachmentView({
+  att,
+  mine,
+  onOpenImage,
+}: {
+  att: MessageAttachment;
+  mine: boolean;
+  onOpenImage?: (att: MessageAttachment) => void;
+}) {
   const kind = kindOf(att);
   const autoload = kind === "image" || kind === "audio";
   const [src, setSrc] = useState<string | null>(null);
@@ -106,7 +127,7 @@ export function ChatAttachmentView({ att, mine }: { att: MessageAttachment; mine
         src={src}
         alt={att.file_name}
         className="max-h-72 max-w-full cursor-zoom-in rounded-lg object-contain"
-        onClick={() => window.open(src, "_blank", "noopener")}
+        onClick={() => onOpenImage?.(att)}
       />
     ) : (
       <div className="h-32 w-48 animate-pulse rounded-lg bg-black/10" />
@@ -150,37 +171,220 @@ export function ChatAttachmentView({ att, mine }: { att: MessageAttachment; mine
   );
 }
 
-const EMOJIS = [
-  "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "🙂", "😉", "😍",
-  "😘", "😎", "🤩", "🤔", "😐", "😏", "🙄", "😴", "😢", "😭", "😡", "😱",
-  "🤗", "🤝", "👍", "👎", "👌", "✌️", "🙏", "👏", "💪", "👋", "🙌", "🤞",
-  "❤️", "🧡", "💛", "💚", "💙", "💜", "🔥", "⭐", "✨", "🎉", "🎁", "💯",
-  "✅", "❌", "⚠️", "❗", "❓", "📌", "📎", "📄", "📞", "📅", "⏰", "✈️",
-  "🏖️", "🌍", "🛂", "💼", "💰", "💳", "🏢", "🚗", "☕", "🍀", "🌹", "😇",
+/**
+ * Просмотр фото поверх страницы (вместо новой вкладки браузера):
+ * стрелки — соседние фото переписки, Esc — закрыть.
+ */
+export function ImageLightbox({
+  images,
+  index,
+  onIndex,
+  onClose,
+}: {
+  images: MessageAttachment[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const att = images[index];
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!att) return;
+    let alive = true;
+    setSrc(null);
+    loadBlobUrl(att.url).then((u) => alive && setSrc(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [att]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
+      if (e.key === "ArrowRight" && index < images.length - 1) onIndex(index + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, images.length, onClose, onIndex]);
+
+  if (!att) return null;
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black/90" onClick={onClose}>
+      <div className="flex items-center justify-between px-4 py-3 text-white" onClick={(e) => e.stopPropagation()}>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{att.file_name}</p>
+          <p className="text-xs text-white/60">
+            {index + 1} из {images.length}
+            {att.size_bytes ? ` · ${formatFileSize(att.size_bytes)}` : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button size="icon" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" title="Скачать" onClick={() => saveFile(att)}>
+            <Download className="h-5 w-5" />
+          </Button>
+          <Button size="icon" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" title="Закрыть (Esc)" onClick={onClose}>
+            <X className="h-5 w-5" />
+          </Button>
+        </div>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-12 pb-6">
+        {index > 0 && (
+          <button
+            type="button"
+            className="absolute left-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            onClick={(e) => { e.stopPropagation(); onIndex(index - 1); }}
+            title="Предыдущее"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+        )}
+        {src ? (
+          <img src={src} alt={att.file_name} className="max-h-full max-w-full object-contain" onClick={(e) => e.stopPropagation()} />
+        ) : (
+          <div className="h-16 w-16 animate-spin rounded-full border-4 border-white/20 border-t-white" />
+        )}
+        {index < images.length - 1 && (
+          <button
+            type="button"
+            className="absolute right-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            onClick={(e) => { e.stopPropagation(); onIndex(index + 1); }}
+            title="Следующее"
+          >
+            <ChevronRight className="h-6 w-6" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── смайлики ──
+
+export const EMOJI_GROUPS: { key: string; title: string; icon: string; items: string[] }[] = [
+  {
+    key: "smileys", title: "Смайлики", icon: "😀",
+    items: [
+      "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "🥲", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍",
+      "🥰", "😘", "😗", "😙", "😚", "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🥸", "🤩",
+      "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "🥺", "😢", "😭",
+      "😤", "😠", "😡", "🤬", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔", "🫡",
+      "🤭", "🤫", "🤥", "😶", "😐", "😑", "😬", "🙄", "😯", "😦", "😧", "😮", "😲", "🥱", "😴", "🤤",
+      "😪", "😵", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒", "🤕", "🤑", "🤠", "😈", "👻", "💩", "🤡",
+    ],
+  },
+  {
+    key: "gestures", title: "Жесты", icon: "👍",
+    items: [
+      "👍", "👎", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️",
+      "✋", "🤚", "🖐️", "🖖", "👋", "🤝", "🙏", "👏", "🙌", "👐", "🤲", "💪", "🫶", "✍️", "💅", "🤳",
+      "👀", "🧠", "👨‍💻", "👩‍💻", "🧑‍💼", "👨‍💼", "👩‍💼", "🙋", "🙋‍♂️", "🤷", "🤷‍♂️", "🤦", "🤦‍♂️", "🙆", "🙅", "💁",
+    ],
+  },
+  {
+    key: "hearts", title: "Сердца", icon: "❤️",
+    items: [
+      "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❤️‍🔥", "💕", "💞", "💓", "💗", "💖",
+      "💘", "💝", "💯", "💢", "💥", "💫", "💦", "💨", "🔥", "✨", "⭐", "🌟", "⚡", "🎉", "🎊", "🎁",
+    ],
+  },
+  {
+    key: "work", title: "Работа", icon: "💼",
+    items: [
+      "✅", "☑️", "❌", "❎", "⚠️", "❗", "❓", "‼️", "⁉️", "🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "⚪",
+      "📌", "📍", "📎", "🖇️", "📄", "📃", "📑", "📊", "📈", "📉", "🗂️", "📁", "📅", "📆", "🗓️", "⏰",
+      "⏳", "⌛", "📞", "☎️", "📱", "💻", "🖨️", "✉️", "📧", "📨", "📩", "📝", "✏️", "🖊️", "🔒", "🔑",
+      "💼", "💰", "💵", "💳", "🧾", "🏦", "🏢", "🏠", "🛂", "🛃", "✈️", "🛫", "🛬", "🚗", "🚕", "🗺️",
+      "🌍", "🌏", "🏖️", "🏔️", "🎓", "📚", "🏆", "🥇", "🎯", "🚀", "💡", "🔔", "🔕", "📣", "🆕", "🆗",
+    ],
+  },
+  {
+    key: "nature", title: "Природа и еда", icon: "🌹",
+    items: [
+      "🌹", "🌷", "🌸", "💐", "🌻", "🌼", "🍀", "🌿", "🌴", "🌲", "🍁", "🍂", "☀️", "🌤️", "⛅", "🌧️",
+      "⛈️", "❄️", "☃️", "🌈", "🌙", "🐶", "🐱", "🦁", "🐻", "🐼", "🐨", "🐯", "🦊", "🐰", "🐸", "🐵",
+      "☕", "🍵", "🧃", "🥤", "🍰", "🎂", "🍫", "🍬", "🍩", "🍪", "🍕", "🍔", "🍟", "🥗", "🍎", "🍉",
+    ],
+  },
 ];
 
-export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
+const RECENT_KEY = "kub_chat_recent_emoji";
+
+function readRecent(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(v) ? v.slice(0, 24) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberEmoji(e: string) {
+  try {
+    const next = [e, ...readRecent().filter((x) => x !== e)].slice(0, 24);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* хранилище недоступно — не страшно */
+  }
+}
+
+export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
+  const [recent, setRecent] = useState<string[]>([]);
+  const [tab, setTab] = useState("smileys");
+  useEffect(() => {
+    const r = readRecent();
+    setRecent(r);
+    if (r.length > 0) setTab("recent");
+  }, []);
+  const groups = recent.length > 0 ? [{ key: "recent", title: "Недавние", icon: "🕘", items: recent }, ...EMOJI_GROUPS] : EMOJI_GROUPS;
+  const current = groups.find((g) => g.key === tab) ?? groups[0];
+  return (
+    <div className="w-80">
+      <div className="flex gap-1 border-b pb-1">
+        {groups.map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            title={g.title}
+            onClick={() => setTab(g.key)}
+            className={cn("rounded-md px-2 py-1 text-lg leading-none", tab === g.key ? "bg-blue-50" : "hover:bg-gray-100")}
+          >
+            {g.icon}
+          </button>
+        ))}
+      </div>
+      <p className="px-1 pt-2 text-xs font-medium text-gray-500">{current.title}</p>
+      <div className="grid max-h-60 grid-cols-8 gap-0.5 overflow-y-auto pt-1">
+        {current.items.map((e) => (
+          <button
+            key={e}
+            type="button"
+            className="rounded p-1 text-2xl leading-none hover:bg-gray-100"
+            onClick={() => {
+              rememberEmoji(e);
+              onPick(e);
+            }}
+          >
+            {e}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function EmojiPicker({ onPick, className }: { onPick: (emoji: string) => void; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="ghost" type="button" title="Смайлики" className="absolute right-1 top-1/2 -translate-y-1/2">
-          <Smile className="h-4 w-4" />
+        <Button size="icon" variant="ghost" type="button" title="Смайлики" className={cn("h-9 w-9 shrink-0 text-gray-500", className)}>
+          <Smile className="h-5 w-5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 p-2">
-        <div className="grid grid-cols-8 gap-1">
-          {EMOJIS.map((e) => (
-            <button
-              key={e}
-              type="button"
-              className="rounded p-1 text-xl leading-none hover:bg-gray-100"
-              onClick={() => onPick(e)}
-            >
-              {e}
-            </button>
-          ))}
-        </div>
+      <PopoverContent align="end" side="top" className="w-auto p-2">
+        <EmojiGrid onPick={onPick} />
       </PopoverContent>
     </Popover>
   );
@@ -280,10 +484,16 @@ export function VoiceRecorder({ onRecorded, disabled }: { onRecorded: (file: Fil
     );
   }
   return (
-    <div className="flex items-center">
-      <Button size="sm" variant="ghost" type="button" title={error || "Записать голосовое"} onClick={start} disabled={disabled}>
-        <Mic className={`h-4 w-4 ${error ? "text-red-500" : ""}`} />
-      </Button>
-    </div>
+    <Button
+      size="icon"
+      variant="ghost"
+      type="button"
+      className="h-10 w-10 shrink-0 rounded-full text-gray-500"
+      title={error || "Записать голосовое"}
+      onClick={start}
+      disabled={disabled}
+    >
+      <Mic className={`h-5 w-5 ${error ? "text-red-500" : ""}`} />
+    </Button>
   );
 }

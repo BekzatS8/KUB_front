@@ -83,7 +83,7 @@ const MENU: NavEntry[] = [
     roles: ["admin", "management"],
   },
   {
-    type: "item", title: "Отчеты", href: "/analytics", icon: BarChart3,
+    type: "item", title: "Аналитика", href: "/analytics", icon: BarChart3,
     permission: "reports.view",
   },
   {
@@ -346,7 +346,17 @@ export function RoleBasedSidebar({
         setChatUnreadCount(total);
       })
       .catch(() => {});
-    return () => { cancelled = true; };
+    // Живой счётчик: его присылают страница чата и поллер уведомлений,
+    // так цифра уходит сразу после прочтения, без перезагрузки страницы.
+    const onChatUnread = (e: Event) => {
+      const count = Number((e as CustomEvent).detail?.count);
+      if (!cancelled && Number.isFinite(count)) setChatUnreadCount(count);
+    };
+    window.addEventListener("kub:chat-unread", onChatUnread);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("kub:chat-unread", onChatUnread);
+    };
   }, [user]);
 
   // Fetch new task count assigned to current user

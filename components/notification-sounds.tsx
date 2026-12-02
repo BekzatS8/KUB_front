@@ -100,6 +100,7 @@ export function NotificationSounds() {
         const total = (chats || []).reduce((s, c) => s + (c?.unread_count || 0), 0);
         if (chatUnread.current !== null && total > chatUnread.current) beep("chat");
         chatUnread.current = total;
+        window.dispatchEvent(new CustomEvent("kub:chat-unread", { detail: { count: total } }));
       } catch {
         /* нет доступа/сеть — пропускаем */
       }
