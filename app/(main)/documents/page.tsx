@@ -187,7 +187,10 @@ const statusLabels: Record<string, string> = {
     under_review: "На проверке",
     approved: "Утвержден",
     returned: "Возвращён",
+    sent_for_signature: "На подписи",
     signed: "Подписан",
+    cancelled: "Отменён",
+    revoked: "Отозван",
 }
 
 const statusColors: Record<string, string> = {
@@ -195,7 +198,10 @@ const statusColors: Record<string, string> = {
     under_review: "bg-yellow-100 text-yellow-800",
     approved: "bg-green-100 text-green-800",
     returned: "bg-orange-100 text-orange-800",
+    sent_for_signature: "bg-indigo-100 text-indigo-800",
     signed: "bg-blue-100 text-blue-800",
+    cancelled: "bg-red-100 text-red-800",
+    revoked: "bg-red-100 text-red-800",
 }
 
 const signStatusLabels: Record<string, string> = {
@@ -1694,31 +1700,22 @@ export default function DocumentsPage() {
                         </div>
                     ) : (
                         <div className="overflow-hidden rounded-md border">
-                            <Table className="w-full min-w-[820px] table-fixed">
-                                {/* 9 колонок: добавлен «Ответственный» (замечание 02.12.2026).
-                                    «Тип» забирает остаток ширины. */}
-                                <colgroup>
-                                    <col className="w-[56px]" />
-                                    <col />
-                                    <col className="w-[14%]" />
-                                    <col className="w-[12%]" />
-                                    <col className="w-[13%]" />
-                                    <col className="w-[11%]" />
-                                    <col className="w-[11%]" />
-                                    <col className="w-[100px]" />
-                                    <col className="w-[64px]" />
-                                </colgroup>
+                            {/* Ширина по содержимому (замечание 02.12.2026): короткие колонки
+                                (ID, статусы, дата, действия) ужимаются по тексту — w-[1%] + nowrap,
+                                текстовые делят остаток. Фиксированные ширины давали прокрутку вбок
+                                и пустоту в «Типе». */}
+                            <Table className="w-full min-w-[820px]">
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead className="px-4">ID</TableHead>
-                                        <TableHead className="px-4">Тип</TableHead>
-                                        <TableHead className="px-4">Клиент</TableHead>
-                                        <TableHead className="px-4">Сделка</TableHead>
-                                        <TableHead className="px-4">Ответственный</TableHead>
-                                        <TableHead className="px-4">Статус</TableHead>
-                                        <TableHead className="px-4">Подписание</TableHead>
-                                        <TableHead className="px-4">Дата</TableHead>
-                                        <TableHead className="px-4 text-right">Действия</TableHead>
+                                        <TableHead className="w-[1%] whitespace-nowrap px-3">ID</TableHead>
+                                        <TableHead className="min-w-[90px] px-3">Тип</TableHead>
+                                        <TableHead className="min-w-[90px] px-3">Клиент</TableHead>
+                                        <TableHead className="min-w-[80px] px-3">Сделка</TableHead>
+                                        <TableHead className="min-w-[110px] px-3">Ответственный</TableHead>
+                                        <TableHead className="w-[1%] whitespace-nowrap px-3">Статус</TableHead>
+                                        <TableHead className="w-[1%] whitespace-nowrap px-3">Подписание</TableHead>
+                                        <TableHead className="w-[1%] whitespace-nowrap px-3">Дата</TableHead>
+                                        <TableHead className="w-[1%] whitespace-nowrap px-3 text-right">Действия</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -1731,15 +1728,15 @@ export default function DocumentsPage() {
 
                                         return (
                                             <TableRow key={doc.id} className={doc.is_archived ? "bg-gray-200" : ""}>
-                                                <TableCell className="px-4 align-top font-mono text-sm">{doc.id}</TableCell>
-                                                <TableCell className="px-4 align-top">
+                                                <TableCell className="px-3 align-top font-mono text-sm">{doc.id}</TableCell>
+                                                <TableCell className="px-3 align-top">
                                                     <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
                                                         {(doc.scope === 'hr' || doc.scope === 'legal') && doc.title
                                                             ? doc.title
                                                             : (docTypeLabels[doc.doc_type] || doc.doc_type)}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top text-sm">
+                                                <TableCell className="px-3 align-top text-sm">
                                                     <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
                                                         {(() => {
                                                             // Имя из бэкенда (резолвится в SQL по клиенту документа/сделки)
@@ -1758,7 +1755,7 @@ export default function DocumentsPage() {
                                                         })()}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top text-sm">
+                                                <TableCell className="px-3 align-top text-sm">
                                                     <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
                                                         {doc.deal_id
                                                             ? (doc.deal_amount != null
@@ -1767,14 +1764,14 @@ export default function DocumentsPage() {
                                                             : "—"}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top text-sm">
+                                                <TableCell className="px-3 align-top text-sm">
                                                     <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
                                                         {doc.owner_name || "—"}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top">
+                                                <TableCell className="px-3 align-top">
                                                     <div className="flex flex-col items-start gap-1">
-                                                        <Badge className={`${statusColors[doc.status] || "bg-gray-100 text-gray-700"} text-xs`}>
+                                                        <Badge className={`${statusColors[doc.status] || "bg-gray-100 text-gray-700"} whitespace-nowrap text-xs`}>
                                                             {statusLabels[doc.status] || doc.status}
                                                         </Badge>
                                                         {isArchived && (
@@ -1785,7 +1782,7 @@ export default function DocumentsPage() {
                                                         )}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top">
+                                                <TableCell className="px-3 align-top">
                                                     {doc.status === "signed" ? (
                                                         <Badge className="bg-green-100 text-green-800 text-xs">
                                                             Подписан
@@ -1798,10 +1795,10 @@ export default function DocumentsPage() {
                                                         <span className="text-gray-400 text-xs">—</span>
                                                     )}
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top text-sm whitespace-nowrap">
+                                                <TableCell className="px-3 align-top text-sm whitespace-nowrap">
                                                     {format(new Date(doc.created_at), "dd.MM.yyyy", { locale: ru })}
                                                 </TableCell>
-                                                <TableCell className="px-4 align-top text-right">
+                                                <TableCell className="px-3 align-top text-right">
                                                     <DropdownMenu>
                                                         <DropdownMenuTrigger asChild>
                                                             <Button variant="ghost" className="h-8 w-8 p-0">
