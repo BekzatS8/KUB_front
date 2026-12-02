@@ -1687,16 +1687,18 @@ export default function ClientsPage() {
         </CardHeader>
         <CardContent>
           <div className="overflow-hidden rounded-md border">
-            <Table className="w-full min-w-[760px] table-fixed animate-fade-in">
+            <Table className="w-full min-w-[820px] table-fixed animate-fade-in">
               {/* 6 колонок = 6 <col>. Раньше их было 7, лишняя добавляла
                   пустой столбец справа от «Действий». Сумма ширин = 100%. */}
               <colgroup>
-                <col className="w-[6%]" />
-                <col className="w-[28%]" />
-                <col className="w-[12%]" />
+                {/* 7 колонок: с «Ответственным» действия ужимались в столбик (замечание 02.12.2026) */}
+                <col className="w-[56px]" />
+                <col />
+                <col className="w-[56px]" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
                 <col className="w-[18%]" />
-                <col className="w-[20%]" />
-                <col className="w-[16%]" />
+                <col className="w-[160px]" />
               </colgroup>
               <TableHeader>
                 <TableRow>
@@ -1706,7 +1708,7 @@ export default function ClientsPage() {
                   <TableHead className="px-4">БИН/ИИН</TableHead>
                   <TableHead className="px-4">Телефон</TableHead>
                   <TableHead className="px-4">Ответственный</TableHead>
-                  <TableHead className="px-4 text-right">Действия</TableHead>
+                  <TableHead className="px-2 text-right">Действия</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1762,8 +1764,8 @@ export default function ClientsPage() {
                         <TableCell className="px-4 align-top break-words">{client.bin_iin || client.iin || '-'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.phone || '-'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.owner_name || '-'}</TableCell>
-                        <TableCell className="px-4 align-top text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1">
+                        <TableCell className="px-2 align-top text-right">
+                          <div className="flex flex-nowrap items-center justify-end gap-1">
                             <Button
                               variant="ghost"
                               size="icon"
