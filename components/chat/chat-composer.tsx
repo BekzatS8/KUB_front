@@ -30,6 +30,11 @@ type Props = {
 // Черновики по чатам живут, пока открыта вкладка.
 const drafts = new Map<number, string>();
 
+/** Черновик чата — для подписи «Черновик: …» в списке чатов. */
+export function getDraft(chatId: number) {
+  return (drafts.get(chatId) || "").trim();
+}
+
 function attachmentText(m: Message) {
   const att = m.attachment_items?.[0];
   if (!att) return m.attachments?.length ? "Вложение" : "";

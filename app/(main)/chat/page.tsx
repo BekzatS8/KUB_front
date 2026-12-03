@@ -31,7 +31,7 @@ import { useChatSocket } from "@/hooks/useChatSocket";
 import { ChatAvatar } from "@/components/chat/chat-avatar";
 import { ImageLightbox, kindLabel } from "@/components/chat/chat-media";
 import { MessageBubble, type MessageActions } from "@/components/chat/message-bubble";
-import { ChatComposer, type ComposerHandle } from "@/components/chat/chat-composer";
+import { ChatComposer, getDraft, type ComposerHandle } from "@/components/chat/chat-composer";
 import { ChatInfoDialog } from "@/components/chat/chat-info-dialog";
 import { AddMembersDialog, ForwardDialog, NewChatDialog, type DirectoryUser } from "@/components/chat/chat-pickers";
 import { formatDayLabel, formatListTime, formatPresence, sameDay, shortName, type Person } from "@/components/chat/chat-utils";
@@ -396,7 +396,16 @@ export default function ChatPage() {
     }
     stickRef.current = false;
     setTimeout(() => {
-      document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      // Сразу ставим сообщение в центр окна (плавная прокрутка в фоновой
+      // вкладке может не доиграть, и чат остаётся внизу).
+      const el = document.getElementById(`msg-${id}`);
+      const sc = scrollRef.current;
+      if (el && sc) {
+        stickRef.current = false;
+        const r = el.getBoundingClientRect();
+        const s = sc.getBoundingClientRect();
+        sc.scrollTop += r.top - s.top - (sc.clientHeight - r.height) / 2;
+      }
       setHighlightId(id);
       setTimeout(() => setHighlightId((h) => (h === id ? null : h)), 1800);
     }, 60);
@@ -844,7 +853,13 @@ export default function ChatPage() {
                       <span className={cn("shrink-0 text-xs", c.unread_count ? "text-blue-600" : "text-gray-400")}>{formatListTime(c.last_message_at)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{previewOf(c)}</span>
+                      {c.id !== selectedId && getDraft(c.id) ? (
+                        <span className="min-w-0 flex-1 truncate text-sm text-gray-500">
+                          <span className="text-red-500">Черновик: </span>{getDraft(c.id)}
+                        </span>
+                      ) : (
+                        <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{previewOf(c)}</span>
+                      )}
                       {c.unread_count > 0 && (
                         <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white">
                           {c.unread_count > 99 ? "99+" : c.unread_count}
