@@ -412,9 +412,11 @@ function OverviewSection({
 
 // LeadOwnerRow — ответственный за лид. «Взять себе» — любому, кто работает с
 // лидами, пока лид ничей; «Назначить» — админу и руководству (передать лид
-// другому сотруднику).
+// другому сотруднику); «Передать» — ответственному за свой лид (замечание
+// 03.12.2026).
 function LeadOwnerRow({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
   const { toast } = useToast();
+  const router = useRouter();
   const [assignOpen, setAssignOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [taking, setTaking] = useState(false);
@@ -423,6 +425,7 @@ function LeadOwnerRow({ lead, onChanged }: { lead: Lead; onChanged: () => void }
   const worksWithLeads = ["system_admin", "management", "sales", "visa", "partner", "operator"].includes(roleCode);
   const isMine = !!myId && lead.owner_id === myId;
   const canTake = worksWithLeads && !isMine && !!lead.unassigned && !lead.is_archived && !lead.read_only;
+  const canTransfer = canAssign || (worksWithLeads && isMine && !lead.unassigned && !lead.read_only);
   // «Вернуть лид» (п.3.2): ответственный сам, руководство и админ — пока у
   // лида есть ответственный. Причина обязательна.
   const hasOwner = !!lead.owner_id && !lead.unassigned;
@@ -468,10 +471,10 @@ function LeadOwnerRow({ lead, onChanged }: { lead: Lead; onChanged: () => void }
             {taking ? "Берём…" : "Взять себе"}
           </Button>
         )}
-        {canAssign && !lead.is_archived && (
+        {canTransfer && !lead.is_archived && (
           <Button size="sm" variant="outline" className="h-7 gap-1" onClick={() => setAssignOpen(true)}>
             <UserPlus className="w-3.5 h-3.5" />
-            {lead.unassigned ? "Назначить" : "Передать"}
+            {lead.unassigned ? "Назначить" : canAssign ? "Передать" : "Передать лид"}
           </Button>
         )}
         {canReturn && (
@@ -495,14 +498,15 @@ function LeadOwnerRow({ lead, onChanged }: { lead: Lead; onChanged: () => void }
           onReturned={onChanged}
         />
       )}
-      {canAssign && (
+      {canTransfer && (
         <AssignLeadDialog
           leadId={lead.id}
           leadTitle={lead.title}
           currentOwnerId={lead.unassigned ? undefined : lead.owner_id}
           open={assignOpen}
           onClose={() => setAssignOpen(false)}
-          onAssigned={onChanged}
+          // Передав свой лид, сотрудник может перестать его видеть — уводим к списку.
+          onAssigned={canAssign ? onChanged : () => router.push("/leads")}
         />
       )}
     </div>

@@ -8,7 +8,7 @@ import {
   Edit, MoreHorizontal, Eye, Send,
   Download, RefreshCw, Upload, AlertCircle, History, RotateCcw, Camera, X,
   Search, PlayCircle, TrendingUp, PhoneCall, ShieldCheck, XCircle,
-  MessageCircle, Instagram, StickyNote, Save, Plus,
+  MessageCircle, Instagram, StickyNote, Save, Plus, Trash2,
 } from "lucide-react"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -1146,18 +1146,33 @@ function formatNoteTime(iso?: string) {
 }
 
 function NoteCard({
-  note, index, clientId, onSaved,
+  note, index, clientId, onSaved, onDeleted,
 }: {
   note: ClientAPI.ClientNote
   index: number
   clientId: string | number
   onSaved: (n: ClientAPI.ClientNote) => void
+  onDeleted: (id: number) => void
 }) {
   const { toast } = useToast()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(note.text)
   const [saving, setSaving] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const edited = note.updated_at && note.updated_at !== note.created_at
+  const revisions = note.revisions ?? []
+
+  const remove = async () => {
+    setSaving(true)
+    try {
+      await ClientAPI.deleteClientNote(clientId, note.id)
+      onDeleted(note.id)
+      toast({ title: "Примечание удалено" })
+    } catch (err: any) {
+      toast({ title: "Ошибка", description: err.message || "Не удалось удалить примечание", variant: "destructive" })
+      setSaving(false)
+    }
+  }
 
   const save = async () => {
     setSaving(true)
@@ -1177,13 +1192,47 @@ function NoteCard({
     <Card className="p-4 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">Примечание {index + 1}</span>
-        {note.can_edit && !editing && (
-          <Button size="sm" variant="outline" onClick={() => { setText(note.text); setEditing(true) }}>
-            <Edit className="w-4 h-4 mr-1.5" />
-            Редактировать
-          </Button>
+        {!editing && !confirmDelete && (note.can_edit || note.can_delete) && (
+          <div className="flex gap-2">
+            {note.can_edit && (
+              <Button size="sm" variant="outline" onClick={() => { setText(note.text); setEditing(true) }}>
+                <Edit className="w-4 h-4 mr-1.5" />
+                Редактировать
+              </Button>
+            )}
+            {note.can_delete && (
+              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                Удалить
+              </Button>
+            )}
+          </div>
         )}
       </div>
+      {confirmDelete && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+          <span className="text-sm">Удалить примечание полностью, вместе с историей правок? Вернуть его будет нельзя.</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)} disabled={saving}>Отмена</Button>
+            <Button size="sm" variant="destructive" onClick={remove} disabled={saving}>
+              {saving ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+              Удалить
+            </Button>
+          </div>
+        </div>
+      )}
+      {revisions.length > 0 && (
+        <div className="space-y-1.5 border-l-2 border-muted pl-3">
+          {revisions.map((r) => (
+            <div key={r.id}>
+              <p className="text-sm whitespace-pre-wrap break-words text-muted-foreground line-through decoration-muted-foreground/70">{r.text}</p>
+              <p className="text-[11px] text-muted-foreground/80">
+                {r.writer_name || "Сотрудник"} · {formatNoteTime(r.written_at)} · заменено {formatNoteTime(r.edited_at)}{r.editor_name && r.editor_name !== r.writer_name ? ` (${r.editor_name})` : ""}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
       {editing ? (
         <>
           <Textarea
@@ -1262,6 +1311,7 @@ function NotesSection({ client, canEdit }: { client: Client; canEdit: boolean })
           index={i}
           clientId={client.id}
           onSaved={(saved) => setNotes((prev) => prev.map((x) => (x.id === saved.id ? saved : x)))}
+          onDeleted={(id) => setNotes((prev) => prev.filter((x) => x.id !== id))}
         />
       ))}
       {notes.length === 0 && !canEdit && (

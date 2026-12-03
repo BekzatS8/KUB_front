@@ -151,6 +151,17 @@ function TableSkeleton() {
   );
 }
 
+// Текст ошибки телефонии для сотрудника: сервер отдаёт готовую фразу, а
+// технические ответы («forbidden», сеть) переводим.
+function telephonyErrorText(e: any, fallback: string): string {
+  const status = e?.response?.status;
+  const msg = e?.response?.data?.message ?? e?.response?.data?.error;
+  if (status === 403 && (!msg || msg === "forbidden")) return "Нет доступа к этому действию";
+  if (msg && /[а-яё]/i.test(msg)) return msg;
+  if (!e?.response) return "Нет связи с сервером, проверьте интернет";
+  return fallback;
+}
+
 export default function TelephonyPage() {
   const [calls, setCalls] = useState<TelephonyCall[]>([]);
   const [total, setTotal] = useState(0);
@@ -215,15 +226,11 @@ export default function TelephonyPage() {
     setSyncMsg(null);
     setError(null);
     try {
-      const res = await syncCalls();
-      setSyncMsg(`Загружено из Binotel: ${res.processed}`);
+      const res: any = await syncCalls();
+      setSyncMsg(res?.skipped ? "Список звонков обновлён" : `Загружено из Binotel: ${res.processed}`);
       await Promise.all([load(), loadStats()]);
     } catch (e: any) {
-      setError(
-        e?.response?.data?.error ??
-          e?.message ??
-          "Не удалось синхронизировать с Binotel",
-      );
+      setError(telephonyErrorText(e, "Не удалось обновить звонки из Binotel"));
     } finally {
       setSyncing(false);
     }
@@ -239,11 +246,7 @@ export default function TelephonyPage() {
       await initiateCall(phone);
       setCallMsg(`Звоним на ${phone}… ответьте на своём телефоне.`);
     } catch (e: any) {
-      setError(
-        e?.response?.data?.error ??
-          e?.message ??
-          "Не удалось инициировать звонок",
-      );
+      setError(telephonyErrorText(e, "Не удалось позвонить"));
     } finally {
       setCallingId(null);
     }

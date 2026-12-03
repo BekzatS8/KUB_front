@@ -455,6 +455,18 @@ export type ClientNote = {
   updated_at: string
   editor_name?: string
   can_edit: boolean
+  can_delete?: boolean
+  /** Прежние варианты текста (старые первыми) — показываются зачёркнутыми. */
+  revisions?: ClientNoteRevision[]
+}
+
+export type ClientNoteRevision = {
+  id: number
+  text: string
+  writer_name: string
+  written_at: string
+  editor_name: string
+  edited_at: string
 }
 
 export async function listClientNotes(id: string | number): Promise<ClientNote[]> {
@@ -481,5 +493,13 @@ export async function updateClientNote(id: string | number, noteId: number, text
     return res.data
   } catch (error: any) {
     throw new Error(extractClientErrorMessage(error, 'Не удалось сохранить примечание.'))
+  }
+}
+
+export async function deleteClientNote(id: string | number, noteId: number): Promise<void> {
+  try {
+    await api.delete(`/clients/${id}/notes/${noteId}`)
+  } catch (error: any) {
+    throw new Error(extractClientErrorMessage(error, 'Не удалось удалить примечание.'))
   }
 }

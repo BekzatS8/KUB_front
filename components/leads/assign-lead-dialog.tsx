@@ -20,7 +20,8 @@ function errorText(err: any, fallback: string) {
   return err?.response?.data?.message || err?.message || fallback
 }
 
-// Передать лид другому сотруднику (админ и руководство). Список сотрудников
+// Передать лид другому сотруднику (админ и руководство — любой лид,
+// ответственный — свой). Список сотрудников
 // отдаёт сервер: только работающие и те, кому лид будет виден (свой филиал;
 // руководство и админ — любые).
 export function AssignLeadDialog({
@@ -81,11 +82,11 @@ export function AssignLeadDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !saving && onClose()}>
-      <DialogContent className="w-[calc(100vw-1rem)] max-w-md">
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-md grid-cols-[minmax(0,1fr)]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-5 w-5" />
-            Назначить ответственного
+            {currentOwnerId ? "Передать лид" : "Назначить ответственного"}
           </DialogTitle>
           <DialogDescription>
             {leadTitle ? `Лид «${leadTitle}». ` : ""}Лид останется на своём этапе, сменится только ответственный.
@@ -147,7 +148,7 @@ export function AssignLeadDialog({
           </Button>
           <Button onClick={save} disabled={!selected || saving}>
             {saving && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
-            Назначить
+            {currentOwnerId ? "Передать" : "Назначить"}
           </Button>
         </DialogFooter>
       </DialogContent>

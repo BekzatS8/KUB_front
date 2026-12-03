@@ -28,6 +28,7 @@ import { BellRing, Calendar, Clock } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { get_task_notifications, ack_task_notifications } from "@/src/api/tasks.api";
+import { isReminderOpen } from "@/components/reminder-center";
 
 const POLL_INTERVAL_MS = 60_000;
 export const TASK_COUNT_EVENT = "kub:task-open-count";
@@ -100,8 +101,9 @@ export function TaskNotifications() {
       const data = await get_task_notifications();
       broadcastCount(data?.open_count ?? 0);
       const due = (data?.due ?? []) as DueTask[];
-      // не подменяем список, пока пользователь смотрит на открытое окно
-      if (due.length > 0 && !openRef.current) {
+      // не подменяем список, пока пользователь смотрит на открытое окно;
+      // окно будильника (встреча/срок) важнее — подождём следующего цикла
+      if (due.length > 0 && !openRef.current && !isReminderOpen()) {
         setDueTasks(due);
         setIsOpen(true);
         playAlertSound();

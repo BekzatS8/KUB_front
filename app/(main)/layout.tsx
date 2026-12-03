@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { RoleBasedSidebar } from "@/components/role-based-sidebar";
 import { TaskNotifications } from "@/components/task-notifications";
+import { ReminderCenter } from "@/components/reminder-center";
 import { NotificationSounds } from "@/components/notification-sounds";
 import { FeedBell } from "@/components/feed-bell";
 import { getLogoRoute } from "@/lib/auth";
@@ -87,6 +88,8 @@ export default function MainLayout({
 
       {/* Назойливые напоминания о задачах (ТЗ п.4.1) */}
       <TaskNotifications />
+      {/* Будильник: время встречи / напоминание и срок задачи (замечание 03.12.2026) */}
+      <ReminderCenter />
       {/* Звуковые сигналы: новые лиды, сообщения мессенджера/чата, задачи */}
       <NotificationSounds />
       {/* Колокольчик Ленты заявок: непросмотренные заявки на одобрение + звук */}

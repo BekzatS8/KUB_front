@@ -88,8 +88,10 @@ function CalendarInner() {
   const params = useSearchParams();
   const { id: myId, roleCode } = useMe();
   const seesAll = ["system_admin", "management", "quality_control"].includes(roleCode);
-  const canAssignOwner = ["system_admin", "management"].includes(roleCode);
   const readOnly = roleCode === "quality_control";
+  // Ответственного выбирает любой сотрудник — можно передать встречу коллеге
+  // (замечание 03.12.2026).
+  const canAssignOwner = !!roleCode && !readOnly;
 
   const today = new Date();
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() });
@@ -132,13 +134,13 @@ function CalendarInner() {
     load();
   }, [load]);
 
-  // Справочник сотрудников — для фильтра и выбора ответственного (руководство/админ).
+  // Справочник сотрудников — для фильтра (руководство/админ) и выбора ответственного.
   useEffect(() => {
-    if (!seesAll) return;
+    if (!seesAll && !canAssignOwner) return;
     list_task_assignees()
       .then((res) => setPeople(res.items.map((u) => ({ id: u.id, name: u.name, branch_id: u.branch_id, branch_name: u.branch_name }))))
       .catch(() => setPeople([]));
-  }, [seesAll]);
+  }, [seesAll, canAssignOwner]);
 
   // Переход из карточки лида: /calendar?lead_id=42&new=1 — сразу диалог встречи.
   useEffect(() => {
@@ -198,7 +200,7 @@ function CalendarInner() {
       description: e.description || "",
       leadId: e.lead_id ?? null,
       leadTitle: e.lead_title || "",
-      ownerId: e.owner_id ? String(e.owner_id) : "",
+      ownerId: e.owner_id && e.owner_id !== myId ? String(e.owner_id) : "",
     });
     setLeadQuery("");
     setFormOpen(true);
@@ -216,7 +218,8 @@ function CalendarInner() {
         starts_at: startsAt.toISOString(),
         ends_at: endsAt ? endsAt.toISOString() : undefined,
         lead_id: form.leadId,
-        owner_id: canAssignOwner && form.ownerId ? Number(form.ownerId) : null,
+        // «Я» шлём явно: при правке пустое поле оставило бы прежнего ответственного.
+        owner_id: canAssignOwner ? (form.ownerId ? Number(form.ownerId) : myId || null) : null,
       };
       if (form.id) await update_calendar_event(form.id, input);
       else await create_calendar_event(input);
