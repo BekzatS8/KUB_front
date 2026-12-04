@@ -984,6 +984,11 @@ export default function ClientsPage() {
       passport_number: hasIndividualProfile ? client.individual_profile?.passport_number || "" : client.passport_number || "",
       passport_issue_date: hasIndividualProfile ? client.individual_profile?.passport_issue_date || "" : client.passport_issue_date || "",
       passport_expire_date: hasIndividualProfile ? client.individual_profile?.passport_expire_date || "" : client.passport_expire_date || "",
+      // Даты удостоверения и ВУ раньше не подгружались в форму и стирались при сохранении (замечание 04.12.2026)
+      id_issue_date: client.id_issue_date || "",
+      id_expire_date: client.id_expire_date || "",
+      driver_license_issue_date: client.driver_license_issue_date || "",
+      driver_license_expire_date: client.driver_license_expire_date || "",
       registration_address: hasIndividualProfile ? client.individual_profile?.registration_address || "" : client.registration_address || "",
       actual_address: hasIndividualProfile ? client.individual_profile?.actual_address || "" : client.legal_profile?.actual_address || client.actual_address || "",
       email: client.email || "",
@@ -1323,6 +1328,10 @@ export default function ClientsPage() {
       payload.passport_number = clientFormData.passport_number || "";
       payload.passport_issue_date = clientFormData.passport_issue_date ? clientFormData.passport_issue_date.split('T')[0] : "";
       payload.passport_expire_date = clientFormData.passport_expire_date ? clientFormData.passport_expire_date.split('T')[0] : "";
+      payload.id_issue_date = clientFormData.id_issue_date ? clientFormData.id_issue_date.split('T')[0] : "";
+      payload.id_expire_date = clientFormData.id_expire_date ? clientFormData.id_expire_date.split('T')[0] : "";
+      payload.driver_license_issue_date = clientFormData.driver_license_issue_date ? clientFormData.driver_license_issue_date.split('T')[0] : "";
+      payload.driver_license_expire_date = clientFormData.driver_license_expire_date ? clientFormData.driver_license_expire_date.split('T')[0] : "";
       payload.registration_address = clientFormData.registration_address || "";
       payload.actual_address = clientFormData.actual_address || "";
       payload.country = clientFormData.country || "";
@@ -1368,7 +1377,18 @@ export default function ClientsPage() {
           payload,
           resource_id: editingClient.id,
         });
-        toast({ title: "Запрос отправлен", description: "Запрос на редактирование клиента отправлен администратору на подтверждение." });
+        // Фото в заявку не попадает — раньше оно просто терялось. Загружаем его
+        // сразу: это не правка данных клиента (замечание 04.12.2026).
+        let photoNote = "";
+        if (selectedPhotoFile) {
+          try {
+            await ClientAPI.uploadClientAvatar(editingClient.id.toString(), selectedPhotoFile);
+            photoNote = " Фото загружено.";
+          } catch (photoErr: any) {
+            photoNote = ` Фото не загрузилось: ${photoErr?.message || "неизвестная ошибка"}.`;
+          }
+        }
+        toast({ title: "Запрос отправлен", description: "Запрос на редактирование клиента отправлен администратору на подтверждение." + photoNote });
         setIsFormOpen(false);
         resetForm();
       } catch (err: any) {
@@ -1410,6 +1430,10 @@ export default function ClientsPage() {
           marital_status: clientFormData.marital_status || "",
           passport_issue_date: clientFormData.passport_issue_date ? clientFormData.passport_issue_date.split('T')[0] : "",
           passport_expire_date: clientFormData.passport_expire_date ? clientFormData.passport_expire_date.split('T')[0] : "",
+          id_issue_date: clientFormData.id_issue_date ? clientFormData.id_issue_date.split('T')[0] : "",
+          id_expire_date: clientFormData.id_expire_date ? clientFormData.id_expire_date.split('T')[0] : "",
+          driver_license_issue_date: clientFormData.driver_license_issue_date ? clientFormData.driver_license_issue_date.split('T')[0] : "",
+          driver_license_expire_date: clientFormData.driver_license_expire_date ? clientFormData.driver_license_expire_date.split('T')[0] : "",
         };
 
         // Optional pointer fields - only send if not empty
