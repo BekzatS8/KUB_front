@@ -614,8 +614,19 @@ function DocumentsSection({ client }: { client: Client }) {
     if (!reviewDoc) return
     setActionLoading(true)
     try {
-      await DocAPI.reviewDocument(reviewDoc.id, action)
-      toast({ title: action === "approve" ? "Документ утверждён" : "Документ возвращён на доработку" })
+      const res = await DocAPI.reviewDocument(reviewDoc.id, action)
+      toast({
+        title: action === "approve"
+          ? (res?.sent_to_client ? "Документ утверждён и отправлен клиенту на подпись" : "Документ утверждён")
+          : "Документ возвращён на доработку",
+      })
+      if (res?.feed_errors?.length) {
+        toast({
+          variant: "destructive",
+          title: "Отправить клиенту не удалось",
+          description: res.feed_errors.join("; ") + ". Заявка осталась в Ленте.",
+        })
+      }
       setIsReviewOpen(false)
       setReviewDoc(null)
       loadDocs()

@@ -1028,8 +1028,15 @@ export default function DocumentsPage() {
         if (!reviewDoc) return
         setActionLoading(true)
         try {
-            await reviewDocument(reviewDoc.id, action)
-            toast.success(action === "approve" ? "Документ утверждён" : "Документ возвращён")
+            const res = await reviewDocument(reviewDoc.id, action)
+            if (action === "approve" && res?.sent_to_client) {
+                toast.success("Документ утверждён и отправлен клиенту на подпись")
+            } else {
+                toast.success(action === "approve" ? "Документ утверждён" : "Документ возвращён")
+            }
+            if (res?.feed_errors?.length) {
+                toast.error("Документ утверждён, но отправить клиенту не удалось: " + res.feed_errors.join("; ") + ". Заявка осталась в Ленте.")
+            }
             setIsReviewOpen(false)
             setReviewDoc(null)
             await fetchDocuments()
