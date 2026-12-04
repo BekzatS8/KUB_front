@@ -18,6 +18,7 @@ import {
   GitBranch,
   HardDrive,
   LogOut,
+  Mail,
   MessageCircle,
   MessageSquare,
   Phone,
@@ -37,6 +38,7 @@ import { getMe } from "@/src/api/auth.api";
 import { getMyPermissions } from "@/src/api/permissions.api";
 import { getChats } from "@/src/api/chat.api";
 import { getMyNewTaskCount } from "@/src/api/tasks.api";
+import { get_mail_unread_count } from "@/src/api/mail.api";
 import type { Auth_Login_Response } from "@/src/models/Auth.model";
 import type { PermissionsMe } from "@/src/models/permissions.model";
 import { getRoleName } from "@/src/models/roles.enum";
@@ -193,6 +195,10 @@ const MENU: NavEntry[] = [
     type: "item", title: "Телефония", href: "/telephony", icon: Phone,
     permission: "telephony.view",
   },
+  // Модуль «Почта» (04.12.2026): свой ящик у каждого сотрудника.
+  {
+    type: "item", title: "Почта", href: "/mail", icon: Mail,
+  },
 
   // Разделы по отделам (Отдел продаж / Визовый / Партнёрский / Кадры /
   // Юридический / Контроль качества / Руководство) убраны: они дублировали
@@ -300,6 +306,7 @@ export function RoleBasedSidebar({
   const [currentDept, setCurrentDept] = useState<string | null>(null);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [taskNewCount, setTaskNewCount] = useState(0);
+  const [mailUnreadCount, setMailUnreadCount] = useState(0);
   const pathname = usePathname();
 
   // Track department query param reactively
@@ -368,6 +375,30 @@ export function RoleBasedSidebar({
       .then((count) => { if (!cancelled) setTaskNewCount(count); })
       .catch(() => {});
     return () => { cancelled = true; };
+  }, [user]);
+
+  // Непрочитанные во «Входящих» почты: раз в минуту и сразу со страницы почты.
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const load = () => {
+      if (document.hidden) return;
+      get_mail_unread_count()
+        .then((n) => { if (!cancelled) setMailUnreadCount(n); })
+        .catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 60000);
+    const onMail = (e: Event) => {
+      const count = Number((e as CustomEvent).detail?.count);
+      if (!cancelled && Number.isFinite(count)) setMailUnreadCount(count);
+    };
+    window.addEventListener("kub:mail-unread", onMail);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+      window.removeEventListener("kub:mail-unread", onMail);
+    };
   }, [user]);
 
   // Live-обновление бейджа «Задачи» от поллера уведомлений (ТЗ п.4.1)
@@ -608,7 +639,8 @@ export function RoleBasedSidebar({
 
             const isChatItem = entry.href === "/chat";
             const isTaskItem = entry.href === "/tasks";
-            const unread = isChatItem ? chatUnreadCount : isTaskItem ? taskNewCount : 0;
+            const unread = isChatItem ? chatUnreadCount : isTaskItem ? taskNewCount
+              : entry.href === "/mail" ? mailUnreadCount : 0;
 
             return (
               <Link

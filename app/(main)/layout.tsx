@@ -21,7 +21,8 @@ export default function MainLayout({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
-  const isChatPage = pathname === "/chat";
+  // Чат и почта занимают всю высоту: прокручиваются их колонки, а не страница.
+  const isChatPage = pathname === "/chat" || pathname === "/mail";
   const roleCode = useRoleCode();
 
   // Закрываем мобильное меню при переходе на другую страницу.

@@ -5,14 +5,15 @@
 // Оператор колл-центра (ТЗ «доработки CRM КУБ», п.5): только лиды, мессенджер,
 // звонки, календарь и свой профиль.
 // "/dashboard" — страница-развилка после входа (сразу переадресует на «Лиды»).
-const OPERATOR_PREFIXES = ["/dashboard", "/leads", "/whatsapp", "/whatsapp-child", "/telephony", "/calendar", "/profile"]
+// "/mail" — своя почта есть у каждого сотрудника (модуль «Почта», 04.12.2026).
+const OPERATOR_PREFIXES = ["/dashboard", "/leads", "/whatsapp", "/whatsapp-child", "/telephony", "/calendar", "/mail", "/profile"]
 
 // Офис-менеджер (код роли legal, бывший «Юрист»; замечание 04.12.2026): мои
 // отчёты, календарь, хранилище, задачи, чат, сотрудники, оба мессенджера,
-// телефония и свой профиль.
+// телефония, почта и свой профиль.
 const LEGAL_PREFIXES = [
   "/dashboard", "/reports/my", "/calendar", "/drive", "/tasks", "/chat", "/employees",
-  "/whatsapp", "/whatsapp-child", "/telephony", "/profile",
+  "/whatsapp", "/whatsapp-child", "/telephony", "/mail", "/profile",
 ]
 
 // Разделы, открытые только перечисленным ролям.
