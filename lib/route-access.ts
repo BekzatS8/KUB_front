@@ -7,10 +7,19 @@
 // "/dashboard" — страница-развилка после входа (сразу переадресует на «Лиды»).
 const OPERATOR_PREFIXES = ["/dashboard", "/leads", "/whatsapp", "/whatsapp-child", "/telephony", "/calendar", "/profile"]
 
+// Офис-менеджер (код роли legal, бывший «Юрист»; замечание 04.12.2026): мои
+// отчёты, календарь, хранилище, задачи, чат, сотрудники, оба мессенджера,
+// телефония и свой профиль.
+const LEGAL_PREFIXES = [
+  "/dashboard", "/reports/my", "/calendar", "/drive", "/tasks", "/chat", "/employees",
+  "/whatsapp", "/whatsapp-child", "/telephony", "/profile",
+]
+
 // Разделы, открытые только перечисленным ролям.
 const RESTRICTED: { prefix: string; roles: string[] }[] = [
-  // Сотрудники и зарплаты — администратор, руководство, отдел кадров (п.1)
-  { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr"] },
+  // Сотрудники и зарплаты — администратор, руководство, отдел кадров (п.1),
+  // офис-менеджер (04.12.2026)
+  { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr", "legal"] },
   // Мессенджер VISARIO — не для визового отдела и МОП (замечание 30.11.2026)
   { prefix: "/whatsapp-child", roles: ["system_admin", "admin", "management", "quality_control", "partner", "legal", "operator"] },
 ]
@@ -23,6 +32,9 @@ export function canAccessPath(roleCode: string | undefined, pathname: string): b
   if (!roleCode) return true // роль ещё не загрузилась — не мигаем «Нет доступа»
   if (roleCode === "operator") {
     return OPERATOR_PREFIXES.some((p) => matches(pathname, p))
+  }
+  if (roleCode === "legal" && !LEGAL_PREFIXES.some((p) => matches(pathname, p))) {
+    return false
   }
   for (const r of RESTRICTED) {
     if (matches(pathname, r.prefix)) return r.roles.includes(roleCode)

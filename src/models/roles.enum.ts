@@ -32,7 +32,7 @@ export const getRoleName = (roleId: number) => {
     case Roles.HR:
       return "Отдел кадров";
     case Roles.LEGAL:
-      return "Юрист";
+      return "Офис-менеджер";
     default:
       return "Неизвестная роль";
   }
@@ -59,7 +59,7 @@ export const getRoleShortName = (roleId: number) => {
     case Roles.HR:
       return "Кадры";
     case Roles.LEGAL:
-      return "Юрист";
+      return "Офис-менеджер";
     default:
       return "—";
   }

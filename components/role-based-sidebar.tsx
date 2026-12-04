@@ -71,7 +71,8 @@ type NavEntry = NavItem | NavGroup;
 
 // ── Master menu config ─────────────────────────────────────────────────────
 //
-// Role codes: admin | sales | visa | partner | hr | legal | quality_control | management
+// Role codes: admin | sales | visa | partner | hr | legal (офис-менеджер) | quality_control | management
+// Какие разделы видит офис-менеджер, задаёт lib/route-access.ts (LEGAL_PREFIXES).
 
 const MENU: NavEntry[] = [
   // ── Flat items ────────────────────────────────────────────────────────────
@@ -118,7 +119,7 @@ const MENU: NavEntry[] = [
     // Встречи с клиентами в виде календаря (ТЗ «доработки CRM КУБ», п.6).
     // Заполняют обычно операторы и МОП.
     type: "item", title: "Календарь", href: "/calendar", icon: CalendarDays,
-    roles: ["operator", "sales", "visa", "partner", "management", "admin", "quality_control"],
+    roles: ["operator", "sales", "visa", "partner", "management", "admin", "quality_control", "legal"],
   },
   {
     type: "item", title: "Клиенты", href: "/clients", icon: Users,
@@ -141,7 +142,7 @@ const MENU: NavEntry[] = [
   // (ТЗ «доработки CRM КУБ», п.1–2): администратор, руководство, отдел кадров.
   {
     type: "item", title: "Сотрудники", href: "/employees", icon: IdCard,
-    roles: ["admin", "management", "hr"],
+    roles: ["admin", "management", "hr", "legal"],
   },
   // Учётные записи CRM для отдела кадров (просмотр и блокировка).
   {

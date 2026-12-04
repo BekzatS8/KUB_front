@@ -97,7 +97,7 @@ export default function RegisterPage() {
       'visa': 'Визовый отдел',
       'partner': 'Менеджер по партнёрам',
       'hr': 'Отдел кадров',
-      'legal': 'Юрист',
+      'legal': 'Офис-менеджер',
     };
 
     return labelMap[role.name.toLowerCase()] || role.description || role.name;

@@ -663,7 +663,7 @@ export default function UsersPage() {
           { id: Roles.VISA, label: "Визовый отдел" },
           { id: Roles.PARTNER, label: "Партнёрский" },
           { id: Roles.HR, label: "Отдел кадров" },
-          { id: Roles.LEGAL, label: "Юристы" },
+          { id: Roles.LEGAL, label: "Офис-менеджеры" },
           { id: Roles.QUALITY_CONTROL, label: "Контроль качества" },
         ].map((r) => (
           <button

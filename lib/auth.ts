@@ -157,7 +157,7 @@ export function getLandingRoute(user?: any): string {
     case 'hr':
       return '/users' // кадры работают с сотрудниками
     case 'legal':
-      return '/documents' // у юриста нет доступа в Лиды
+      return '/tasks' // офис-менеджер (код legal): без лидов, клиентов и документов
     case 'operator':
       return '/leads' // колл-центр работает со списком лидов, без воронок
     default:
@@ -167,7 +167,7 @@ export function getLandingRoute(user?: any): string {
 }
 
 // Куда ведёт логотип: на «Лиды» (воронка лидов) — у всех, у кого они есть.
-// У кадров и юристов лидов нет — им их стартовая страница.
+// У кадров и офис-менеджеров лидов нет — им их стартовая страница.
 export function getLogoRoute(roleCode?: string): string {
   const role = normalizeRoleCode(roleCode)
   if (role === 'hr' || role === 'legal' || role === 'operator') {
@@ -321,7 +321,7 @@ export function getUserRoleText(role: string | undefined): string {
     visa: 'Визовый отдел',
     partner: 'Менеджер по партнёрам',
     hr: 'Отдел кадров',
-    legal: 'Юрист',
+    legal: 'Офис-менеджер',
   };
 
   return roleMap[role ?? ''] ?? role ?? 'Пользователь';
