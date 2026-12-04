@@ -163,7 +163,15 @@ export async function submitDocument(id: number): Promise<any> {
   return res.data
 }
 
-export async function reviewDocument(id: number, action: 'approve' | 'return'): Promise<any> {
+// Ответ ревью: заявки в Ленте по документу закрываются на сервере; если
+// менеджер уже просил отправить документ на подпись — он уходит клиенту сразу.
+export interface ReviewDocumentResult {
+  status?: string
+  sent_to_client?: boolean
+  feed_errors?: string[]
+}
+
+export async function reviewDocument(id: number, action: 'approve' | 'return'): Promise<ReviewDocumentResult> {
   const res = await api.post(`/documents/${id}/review`, { action })
   return res.data
 }
