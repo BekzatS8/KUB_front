@@ -62,6 +62,7 @@ const LEAD_SOURCE_LABELS: Record<string, string> = {
   whatsapp: "WhatsApp",
   telegram: "Telegram",
   instagram: "Instagram",
+  website: "Сайт",
 };
 
 const STATUS_CLASSNAMES: Record<string, string> = {

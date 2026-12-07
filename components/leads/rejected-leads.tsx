@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Hand,
   Instagram,
+  Globe,
   MessageCircle,
   Phone,
   RefreshCw,
@@ -58,12 +59,14 @@ const SOURCE_FILTERS: { value: string; label: string }[] = [
   { value: "whatsapp", label: "WhatsApp" },
   { value: "instagram", label: "Instagram" },
   { value: "telegram", label: "Telegram" },
+  { value: "website", label: "Сайт" },
 ]
 
 const SOURCE_META: Record<string, { label: string; icon: typeof Phone; className: string }> = {
   whatsapp: { label: "WhatsApp", icon: MessageCircle, className: "bg-emerald-50 text-emerald-600" },
   instagram: { label: "Instagram", icon: Instagram, className: "bg-pink-50 text-pink-600" },
   telegram: { label: "Telegram", icon: Send, className: "bg-sky-50 text-sky-600" },
+  website: { label: "Сайт", icon: Globe, className: "bg-amber-50 text-amber-600" },
   binotel: { label: "Звонок", icon: Phone, className: "bg-violet-50 text-violet-600" },
   phone: { label: "Звонок", icon: Phone, className: "bg-violet-50 text-violet-600" },
 }
