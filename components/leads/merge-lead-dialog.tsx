@@ -27,6 +27,7 @@ const SOURCE_LABELS: Record<string, string> = {
   telegram: "Telegram",
   binotel: "Звонок",
   manual: "Вручную",
+  website: "Сайт",
 };
 
 interface FoundLead {

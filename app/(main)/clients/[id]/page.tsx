@@ -8,7 +8,7 @@ import {
   Edit, MoreHorizontal, Eye, Send,
   Download, RefreshCw, Upload, AlertCircle, History, RotateCcw, Camera, X,
   Search, PlayCircle, TrendingUp, PhoneCall, ShieldCheck, XCircle,
-  MessageCircle, Instagram, StickyNote, Save, Plus, Trash2,
+  MessageCircle, Instagram, StickyNote, Save, Plus, Trash2, Globe,
 } from "lucide-react"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -41,6 +41,7 @@ import {
 import { getCurrentUser, hasPermission, getRoleCode } from "@/lib/auth"
 import { getMyPermissions } from "@/src/api/permissions.api"
 import { ClientAttachments } from "@/components/client-attachments"
+import { ClientSiteTickets } from "@/components/site-tickets/client-site-tickets"
 import type { Client } from "@/src/models/clients.model"
 import type { Document, DocType, DocStatus } from "@/src/models/documents.model"
 import type { TelephonyCall } from "@/src/models/telephony.model"
@@ -197,7 +198,7 @@ function formatFileSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
 }
 
-type SectionKey = "overview" | "documents" | "deals" | "calls" | "notes"
+type SectionKey = "overview" | "documents" | "deals" | "calls" | "notes" | "site"
 
 const NAV_ITEMS: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
   { key: "overview", label: "Обзор", icon: <User className="w-4 h-4" /> },
@@ -205,6 +206,7 @@ const NAV_ITEMS: { key: SectionKey; label: string; icon: React.ReactNode }[] = [
   { key: "documents", label: "Документы", icon: <FileText className="w-4 h-4" /> },
   { key: "calls", label: "Звонки", icon: <Phone className="w-4 h-4" /> },
   { key: "notes", label: "Примечания", icon: <StickyNote className="w-4 h-4" /> },
+  { key: "site", label: "Обращения", icon: <Globe className="w-4 h-4" /> },
 ]
 
 // ─── Detail Item ────────────────────────────────────────────────────
@@ -1713,6 +1715,7 @@ export default function ClientProfilePage() {
             {activeSection === "documents" && "Документы"}
             {activeSection === "calls" && "Звонки"}
             {activeSection === "notes" && "Примечания"}
+            {activeSection === "site" && "Обращения с сайта"}
           </h1>
 
           {activeSection === "overview" && (
@@ -1736,6 +1739,7 @@ export default function ClientProfilePage() {
           )}
           {activeSection === "calls" && <CallsSection client={client} />}
           {activeSection === "notes" && <NotesSection client={client} canEdit={canEdit} />}
+          {activeSection === "site" && <ClientSiteTickets clientId={Number(client.id)} />}
         </div>
       </div>
     </div>

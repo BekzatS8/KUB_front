@@ -119,6 +119,7 @@ const BOARD_SOURCES = [
   { value: "whatsapp", label: "WhatsApp" },
   { value: "telegram", label: "Telegram" },
   { value: "instagram", label: "Instagram" },
+  { value: "website", label: "Сайт" },
 ];
 
 export default function DealsPage() {

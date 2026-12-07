@@ -16,6 +16,7 @@ import {
   ClipboardList,
   FileText,
   GitBranch,
+  Globe,
   HardDrive,
   LogOut,
   Mail,
@@ -39,6 +40,7 @@ import { getMyPermissions } from "@/src/api/permissions.api";
 import { getChats } from "@/src/api/chat.api";
 import { getMyNewTaskCount } from "@/src/api/tasks.api";
 import { get_mail_unread_count } from "@/src/api/mail.api";
+import { getSiteTicketsNewCount } from "@/src/api/site-integration.api";
 import type { Auth_Login_Response } from "@/src/models/Auth.model";
 import type { PermissionsMe } from "@/src/models/permissions.model";
 import { getRoleName } from "@/src/models/roles.enum";
@@ -125,6 +127,11 @@ const MENU: NavEntry[] = [
   },
   {
     type: "item", title: "Клиенты", href: "/clients", icon: Users,
+    permission: "clients.view",
+  },
+  {
+    // Обращения клиентов из личного кабинета сайта kubvisa.kz (07.12.2026).
+    type: "item", title: "Обращения с сайта", href: "/site-tickets", icon: Globe,
     permission: "clients.view",
   },
   {
@@ -216,6 +223,8 @@ const MENU: NavEntry[] = [
       { type: "item", title: "Переходы между воронками", href: "/settings/funnel-transitions", icon: ArrowRightLeft, permission: "funnels.update" },
       // Привязка каналов Wazzup к филиалам (разделение лидов по филиалам)
       { type: "item", title: "Каналы мессенджера", href: "/settings/messenger-channels", icon: MessageCircle, permission: "messenger.view" },
+      // Интеграция сайта kubvisa.kz: ключ доступа, вебхук, тексты этапов
+      { type: "item", title: "Сайт kubvisa.kz", href: "/settings/site", icon: Globe, permission: "branches.view" },
       { type: "item", title: "Пользователи", href: "/users", icon: UserCheck, permission: "users.view" },
     ],
   },
@@ -307,6 +316,7 @@ export function RoleBasedSidebar({
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [taskNewCount, setTaskNewCount] = useState(0);
   const [mailUnreadCount, setMailUnreadCount] = useState(0);
+  const [siteTicketCount, setSiteTicketCount] = useState(0);
   const pathname = usePathname();
 
   // Track department query param reactively
@@ -398,6 +408,23 @@ export function RoleBasedSidebar({
       cancelled = true;
       clearInterval(t);
       window.removeEventListener("kub:mail-unread", onMail);
+  // Обращения с сайта, ждущие ответа: при входе, раз в 2 минуты и после
+  // ответа в разделе «Обращения с сайта».
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const refresh = () => {
+      getSiteTicketsNewCount()
+        .then((n) => { if (!cancelled) setSiteTicketCount(n); })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 120_000);
+    window.addEventListener("kub:site-tickets-changed", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("kub:site-tickets-changed", refresh);
     };
   }, [user]);
 
@@ -639,8 +666,15 @@ export function RoleBasedSidebar({
 
             const isChatItem = entry.href === "/chat";
             const isTaskItem = entry.href === "/tasks";
-            const unread = isChatItem ? chatUnreadCount : isTaskItem ? taskNewCount
-              : entry.href === "/mail" ? mailUnreadCount : 0;
+            const unread = isChatItem
+              ? chatUnreadCount
+              : isTaskItem
+                ? taskNewCount
+                : entry.href === "/site-tickets"
+                  ? siteTicketCount
+                  : entry.href === "/mail"
+                    ? mailUnreadCount
+                    : 0;
 
             return (
               <Link
