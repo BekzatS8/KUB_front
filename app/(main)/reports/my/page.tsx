@@ -38,6 +38,7 @@ import {
 import { ReportTableEditor } from "@/components/report-table-editor";
 import { ReportNoteEditor } from "@/components/report-note-editor";
 import {
+  appendRowsToMyReportTable,
   createMyReportTable,
   deleteMyReportTable,
   getMyReportTable,
@@ -113,7 +114,7 @@ export default function MyReportsPage() {
     };
   }, [activeId]);
 
-  const handleSave = async (content: ReportTableContent) => {
+  const handleSave = async (content: ReportTableContent, opts?: { silent?: boolean }) => {
     if (!active) return;
     setSaving(true);
     try {
@@ -121,11 +122,28 @@ export default function MyReportsPage() {
       const updatedAt = new Date().toISOString();
       setActive({ ...active, content, updated_at: updatedAt });
       setReports((prev) => prev.map((r) => (r.id === active.id ? { ...r, updated_at: updatedAt } : r)));
-      toast.success((active.content as ReportTableContent)?.kind === "note" ? "Блокнот сохранён" : "Отчёт сохранён");
+      if (!opts?.silent) {
+        toast.success((active.content as ReportTableContent)?.kind === "note" ? "Блокнот сохранён" : "Отчёт сохранён");
+      }
     } catch (err: any) {
       toast.error(err?.message || "Не удалось сохранить отчёт");
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Перенос/копирование выделенных строк на другой лист (замечание 04.12.2026).
+  const handleAppendRows = async (targetId: number, columns: string[], rows: string[][]) => {
+    const target = reports.find((r) => r.id === targetId);
+    try {
+      await appendRowsToMyReportTable(targetId, columns, rows);
+      const updatedAt = new Date().toISOString();
+      setReports((prev) => prev.map((r) => (r.id === targetId ? { ...r, updated_at: updatedAt } : r)));
+      toast.success(`Строк: ${rows.length} → лист «${target?.title ?? ""}»`);
+      return true;
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || "Не удалось перенести строки");
+      return false;
     }
   };
 
@@ -477,6 +495,10 @@ export default function MyReportsPage() {
                   content={active.content as ReportTableContent}
                   saving={saving}
                   onSave={handleSave}
+                  sheets={reports
+                    .filter((r) => r.id !== active.id && r.kind !== "note")
+                    .map((r) => ({ id: r.id, title: r.title }))}
+                  onAppendRows={handleAppendRows}
                 />
               )
             )}

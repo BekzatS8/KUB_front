@@ -13,20 +13,39 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Save, Search } from "lucide-react";
+import { Plus, Trash2, Save, Search, ArrowRightLeft, Copy, X, ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { ReportTableContent } from "@/src/api/reports-table.api";
 
 type TableData = { columns: string[]; rows: string[][]; widths: number[] };
+
+// Другой лист сотрудника — куда можно перенести выделенные строки.
+export interface ReportSheetTarget {
+  id: number;
+  title: string;
+}
 
 interface Props {
   content: ReportTableContent;
   readOnly?: boolean;
   saving?: boolean;
-  onSave?: (content: ReportTableContent) => void;
+  onSave?: (content: ReportTableContent, opts?: { silent?: boolean }) => void | Promise<void>;
+  // Перенос/копирование выделенных строк на другой лист (замечание 04.12.2026:
+  // «выделить всю строку и вставить в лист „Отмена“»). Без этих пропсов
+  // выделение строк работает только для удаления.
+  sheets?: ReportSheetTarget[];
+  onAppendRows?: (targetId: number, columns: string[], rows: string[][]) => Promise<boolean>;
 }
 
 const ACTIONS_COL_WIDTH = 44;
+const SELECT_COL_WIDTH = 36;
 const MIN_COL_WIDTH = 60;
 
 // Ширина столбца по умолчанию (px), подобрана по названию: дата — под год,
@@ -114,9 +133,13 @@ function AutoCell({
   );
 }
 
-export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) {
+export function ReportTableEditor({ content, readOnly, saving, onSave, sheets, onAppendRows }: Props) {
   const [data, setData] = useState<TableData>(() => normalize(content));
   const [dirty, setDirty] = useState(false);
+  // Выделенные строки (индексы в data.rows) и последняя кликнутая — для Shift.
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const lastClicked = useRef<number | null>(null);
+  const [transferring, setTransferring] = useState(false);
   // Поиск по тексту внутри отчёта (ТЗ «доработки CRM КУБ», п.12): строки без
   // совпадений скрываются, найденные ячейки подсвечиваются.
   const [search, setSearch] = useState("");
@@ -125,6 +148,8 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
   useEffect(() => {
     setData(normalize(content));
     setDirty(false);
+    setSelected(new Set());
+    lastClicked.current = null;
     initialised.current = true;
   }, [content]);
 
@@ -142,8 +167,10 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
   const addRow = () =>
     update((prev) => ({ ...prev, rows: [...prev.rows, prev.columns.map(() => "")] }));
 
-  const removeRow = (ri: number) =>
+  const removeRow = (ri: number) => {
     update((prev) => ({ ...prev, rows: prev.rows.filter((_, i) => i !== ri) }));
+    setSelected(new Set());
+  };
 
   const setColumn = (ci: number, value: string) =>
     update((prev) => ({
@@ -196,12 +223,74 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
   };
 
   const tableWidth =
-    data.widths.reduce((s, w) => s + w, 0) + (readOnly ? 0 : ACTIONS_COL_WIDTH);
+    data.widths.reduce((s, w) => s + w, 0) + (readOnly ? 0 : ACTIONS_COL_WIDTH + SELECT_COL_WIDTH);
 
   const needle = search.trim().toLowerCase();
   const visibleRows = data.rows
     .map((row, ri) => ({ row, ri }))
     .filter(({ row }) => !needle || row.some((cell) => cell.toLowerCase().includes(needle)));
+
+  // ─── Выделение строк ─────────────────────────────────────
+  // Клик по галочке — строка; с Shift — весь диапазон от прошлого клика
+  // (только среди видимых строк, если включён поиск).
+  const toggleRow = (ri: number, shift: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const last = lastClicked.current;
+      if (shift && last !== null) {
+        const order = visibleRows.map((v) => v.ri);
+        const a = order.indexOf(last);
+        const b = order.indexOf(ri);
+        if (a >= 0 && b >= 0) {
+          const on = !prev.has(ri);
+          for (let k = Math.min(a, b); k <= Math.max(a, b); k++) {
+            if (on) next.add(order[k]);
+            else next.delete(order[k]);
+          }
+          return next;
+        }
+      }
+      if (next.has(ri)) next.delete(ri);
+      else next.add(ri);
+      return next;
+    });
+    lastClicked.current = ri;
+  };
+  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every((v) => selected.has(v.ri));
+  const toggleAllVisible = () =>
+    setSelected(allVisibleSelected ? new Set() : new Set(visibleRows.map((v) => v.ri)));
+  const selectedRows = () => data.rows.filter((_, i) => selected.has(i));
+
+  const removeSelected = () => {
+    const next = { ...data, rows: data.rows.filter((_, i) => !selected.has(i)) };
+    setData(next);
+    setDirty(true);
+    setSelected(new Set());
+  };
+
+  // Перенос (строки уходят с этого листа) или копирование на другой лист.
+  // После переноса лист сразу сохраняется, иначе строки оказались бы на обоих
+  // листах до ручного «Сохранить».
+  const transfer = async (target: ReportSheetTarget, mode: "move" | "copy") => {
+    if (!onAppendRows || selected.size === 0) return;
+    setTransferring(true);
+    try {
+      const ok = await onAppendRows(target.id, data.columns, selectedRows());
+      if (!ok) return;
+      if (mode === "move") {
+        const next = { ...data, rows: data.rows.filter((_, i) => !selected.has(i)) };
+        setData(next);
+        setSelected(new Set());
+        await onSave?.(next, { silent: true });
+      } else {
+        setSelected(new Set());
+      }
+    } finally {
+      setTransferring(false);
+    }
+  };
+
+  const canTransfer = !readOnly && !!onAppendRows && (sheets?.length ?? 0) > 0;
 
   return (
     <div className="space-y-3">
@@ -221,9 +310,61 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
           </span>
         )}
       </div>
+      {!readOnly && selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm">
+          <span className="font-medium text-blue-900">Выбрано строк: {selected.size}</span>
+          {canTransfer && (
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" className="h-8" disabled={transferring}>
+                    <ArrowRightLeft className="mr-1.5 h-4 w-4" />
+                    Перенести на лист
+                    <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-72 overflow-auto">
+                  <DropdownMenuLabel className="text-xs text-slate-500">Строки уйдут с этого листа</DropdownMenuLabel>
+                  {sheets!.map((s) => (
+                    <DropdownMenuItem key={s.id} onSelect={() => transfer(s, "move")}>
+                      {s.title}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="h-8 bg-white" disabled={transferring}>
+                    <Copy className="mr-1.5 h-4 w-4" />
+                    Копировать на лист
+                    <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-72 overflow-auto">
+                  <DropdownMenuLabel className="text-xs text-slate-500">Строки останутся и здесь</DropdownMenuLabel>
+                  {sheets!.map((s) => (
+                    <DropdownMenuItem key={s.id} onSelect={() => transfer(s, "copy")}>
+                      {s.title}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+          <Button size="sm" variant="outline" className="h-8 bg-white text-red-600 hover:text-red-700" onClick={removeSelected} disabled={transferring}>
+            <Trash2 className="mr-1.5 h-4 w-4" />
+            Удалить
+          </Button>
+          <Button size="sm" variant="ghost" className="h-8" onClick={() => setSelected(new Set())}>
+            <X className="mr-1 h-4 w-4" />
+            Снять выделение
+          </Button>
+        </div>
+      )}
       <div className="max-h-[72vh] overflow-auto rounded-lg border bg-white">
         <table className="border-collapse text-sm" style={{ tableLayout: "fixed", width: tableWidth }}>
           <colgroup>
+            {!readOnly && <col style={{ width: SELECT_COL_WIDTH }} />}
             {data.columns.map((_, ci) => (
               <col key={ci} style={{ width: data.widths[ci] }} />
             ))}
@@ -231,6 +372,18 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
           </colgroup>
           <thead className="sticky top-0 z-10">
             <tr className="bg-slate-50">
+              {!readOnly && (
+                <th className="border-b border-r bg-slate-50 p-0 text-center align-middle">
+                  <input
+                    type="checkbox"
+                    title="Выделить все строки"
+                    aria-label="Выделить все строки"
+                    checked={allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    className="h-4 w-4 cursor-pointer accent-blue-600"
+                  />
+                </th>
+              )}
               {data.columns.map((col, ci) => (
                 <th
                   key={ci}
@@ -272,7 +425,7 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
             {data.rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={data.columns.length + (readOnly ? 0 : 1)}
+                  colSpan={data.columns.length + (readOnly ? 0 : 2)}
                   className="p-6 text-center text-slate-400"
                 >
                   {readOnly ? "Отчёт пуст" : "Нажмите «Добавить строку», чтобы начать вести отчёт"}
@@ -280,7 +433,25 @@ export function ReportTableEditor({ content, readOnly, saving, onSave }: Props) 
               </tr>
             )}
             {visibleRows.map(({ row, ri }) => (
-              <tr key={ri} className="hover:bg-slate-50/50">
+              <tr key={ri} className={selected.has(ri) ? "bg-blue-50/70" : "hover:bg-slate-50/50"}>
+                {!readOnly && (
+                  <td
+                    className="cursor-pointer border-b border-r p-0 text-center align-top"
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).tagName !== "INPUT") toggleRow(ri, e.shiftKey);
+                    }}
+                    title="Выделить строку (Shift — диапазон)"
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Выделить строку ${ri + 1}`}
+                      checked={selected.has(ri)}
+                      onChange={() => {}}
+                      onClick={(e) => toggleRow(ri, e.shiftKey)}
+                      className="mt-2.5 h-4 w-4 cursor-pointer accent-blue-600"
+                    />
+                  </td>
+                )}
                 {row.map((cell, ci) => (
                   <td
                     key={ci}

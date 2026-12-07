@@ -417,6 +417,7 @@ export default function DocumentsPage() {
     const [templatesLoading, setTemplatesLoading] = useState(false)
     // шаблон, открытый в предпросмотре
     const [previewTpl, setPreviewTpl] = useState<DocumentTemplate | null>(null)
+    const [templateQuery, setTemplateQuery] = useState("")
 
     useEffect(() => {
         if (effectiveSection !== 'department' || !deptScope) return
@@ -1394,8 +1395,8 @@ export default function DocumentsPage() {
                     </CardHeader>
                     <CardContent>
                         {templatesLoading ? (
-                            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20 rounded-lg" />)}
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 rounded-md" />)}
                             </div>
                         ) : templates.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -1410,45 +1411,56 @@ export default function DocumentsPage() {
                                 </p>
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                                {templates.map((tpl) => (
-                                    <div
-                                        key={tpl.doc_type}
-                                        className="flex flex-col rounded-lg border bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
-                                    >
-                                        <div className="flex items-start gap-3">
-                                            <FileText className="mt-0.5 h-8 w-8 shrink-0 text-blue-600" />
-                                            <div className="min-w-0 flex-1">
-                                                <p className="font-medium text-slate-900">{tpl.title_ru}</p>
-                                                <p className="mt-0.5 text-xs uppercase text-slate-400">
-                                                    {tpl.format || 'docx'}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="mt-3 flex gap-2">
+                            <>
+                                {templates.length > 9 && (
+                                    <div className="relative mb-3 w-full sm:w-72">
+                                        <Search className="absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
+                                        <Input
+                                            className="h-8 pl-8 text-sm"
+                                            placeholder="Найти шаблон"
+                                            value={templateQuery}
+                                            onChange={(e) => setTemplateQuery(e.target.value)}
+                                        />
+                                    </div>
+                                )}
+                                {/* Компактный список (замечание 07.12.2026: карточки были слишком
+                                    крупными): одна строка на шаблон — название, «Создать» и глаз. */}
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                                    {templates
+                                        .filter((tpl) => !templateQuery.trim() || tpl.title_ru.toLowerCase().includes(templateQuery.trim().toLowerCase()))
+                                        .map((tpl) => (
+                                        <div
+                                            key={tpl.doc_type}
+                                            className="group flex items-center gap-2 rounded-md border bg-white px-2.5 py-1.5 transition-colors hover:border-blue-300 hover:bg-blue-50/40"
+                                        >
+                                            <FileText className="h-4 w-4 shrink-0 text-blue-600" />
+                                            <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-tight text-slate-800" title={tpl.title_ru}>
+                                                {tpl.title_ru}
+                                            </span>
                                             <Button
                                                 size="sm"
-                                                className="flex-1"
+                                                variant="ghost"
+                                                className="h-7 w-7 shrink-0 p-0 text-slate-500 hover:text-blue-700"
+                                                onClick={() => setPreviewTpl(tpl)}
+                                                title="Предпросмотр бланка"
+                                                aria-label={`Предпросмотр: ${tpl.title_ru}`}
+                                            >
+                                                <Eye className="h-4 w-4" />
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                className="h-7 shrink-0 px-2.5 text-xs"
                                                 disabled={!canCreateDocs}
                                                 onClick={() => openCreate(tpl.doc_type)}
                                                 title={canCreateDocs ? 'Создать документ по шаблону' : 'Нет прав на создание документов'}
                                             >
-                                                <Plus className="mr-1.5 h-4 w-4" />
+                                                <Plus className="mr-1 h-3.5 w-3.5" />
                                                 Создать
                                             </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                onClick={() => setPreviewTpl(tpl)}
-                                                title="Посмотреть бланк"
-                                            >
-                                                <Eye className="mr-1.5 h-4 w-4" />
-                                                Предпросмотр
-                                            </Button>
                                         </div>
-                                    </div>
-                                ))}
-                            </div>
+                                    ))}
+                                </div>
+                            </>
                         )}
                     </CardContent>
                 </Card>

@@ -50,6 +50,17 @@ export async function updateBranch(payload: UpdateBranchRequest, params: Record<
   return res.data
 }
 
-export async function deleteBranch(params: Record<string, any>): Promise<void> {
-  await api.delete(`/branches/${params.id}`)
+// Что привязано к филиалу — приходит в ответе 409 при удалении.
+export interface BranchUsage {
+  key: string
+  label: string
+  count: number
+}
+
+// move_to — перенести всё привязанное к филиалу в другой филиал и удалить.
+// Без него филиал с данными не удаляется: 409 и список usage.
+export async function deleteBranch(params: { id: number; move_to?: number }): Promise<void> {
+  await api.delete(`/branches/${params.id}`, {
+    params: params.move_to ? { move_to: params.move_to } : undefined,
+  })
 }
