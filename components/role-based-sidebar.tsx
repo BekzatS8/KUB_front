@@ -408,6 +408,9 @@ export function RoleBasedSidebar({
       cancelled = true;
       clearInterval(t);
       window.removeEventListener("kub:mail-unread", onMail);
+    };
+  }, [user]);
+
   // Обращения с сайта, ждущие ответа: при входе, раз в 2 минуты и после
   // ответа в разделе «Обращения с сайта».
   useEffect(() => {
