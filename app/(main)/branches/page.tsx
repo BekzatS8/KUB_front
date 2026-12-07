@@ -49,6 +49,11 @@ export default function BranchesPage() {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null)
+  // Удаление филиала с данными: сервер отвечает 409 и списком привязанного —
+  // тогда предлагаем перенести всё в другой филиал (замечание 07.12.2026).
+  const [deleteUsage, setDeleteUsage] = useState<BranchesAPI.BranchUsage[] | null>(null)
+  const [moveTo, setMoveTo] = useState<string>("")
+  const [deleting, setDeleting] = useState(false)
   
   const [createForm, setCreateForm] = useState({
     name: "",
@@ -125,16 +130,29 @@ export default function BranchesPage() {
 
   const handleDelete = async () => {
     if (!selectedBranch) return
-    
+    if (deleteUsage && !moveTo) {
+      toast.error("Выберите филиал, куда перенести данные")
+      return
+    }
+    setDeleting(true)
     try {
-      await BranchesAPI.deleteBranch({ id: selectedBranch.id })
-      toast.success("Филиал успешно удален")
+      await BranchesAPI.deleteBranch({ id: selectedBranch.id, move_to: moveTo ? Number(moveTo) : undefined })
+      const target = branches.find((b) => String(b.id) === moveTo)
+      toast.success(target ? `Филиал удалён, данные перенесены в «${target.name}»` : "Филиал удалён")
       setIsDeleteDialogOpen(false)
       setSelectedBranch(null)
+      setDeleteUsage(null)
+      setMoveTo("")
       fetchBranches()
     } catch (err: any) {
+      if (err?.response?.status === 409 && Array.isArray(err?.response?.data?.usage)) {
+        setDeleteUsage(err.response.data.usage)
+        return
+      }
       console.error("Error deleting branch:", err)
       toast.error(err?.response?.data?.message || "Ошибка при удалении филиала")
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -153,6 +171,8 @@ export default function BranchesPage() {
 
   const openDeleteDialog = (branch: Branch) => {
     setSelectedBranch(branch)
+    setDeleteUsage(null)
+    setMoveTo("")
     setIsDeleteDialogOpen(true)
   }
 
@@ -418,14 +438,55 @@ export default function BranchesPage() {
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Удалить филиал?</AlertDialogTitle>
+            <AlertDialogTitle>Удалить филиал «{selectedBranch?.name}»?</AlertDialogTitle>
             <AlertDialogDescription>
-              Это действие нельзя отменить. Филиал "{selectedBranch?.name}" будет удален.
+              {deleteUsage
+                ? "К филиалу привязаны данные. Выберите филиал, куда их перенести, — после переноса этот филиал будет удалён."
+                : "Это действие нельзя отменить."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteUsage && (
+            <div className="space-y-3 text-sm">
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md bg-slate-50 p-3 text-slate-700">
+                {deleteUsage.map((u) => (
+                  <li key={u.key} className="flex justify-between gap-2">
+                    <span className="first-letter:uppercase">{u.label}</span>
+                    <span className="font-medium tabular-nums">{u.count}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="space-y-1.5">
+                <Label htmlFor="branch-move-to">Перенести всё в филиал</Label>
+                <select
+                  id="branch-move-to"
+                  value={moveTo}
+                  onChange={(e) => setMoveTo(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">— выберите филиал —</option>
+                  {branches
+                    .filter((b) => b.id !== selectedBranch?.id)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}{b.is_active ? "" : " (неактивен)"}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>Удалить</AlertDialogAction>
+            <AlertDialogCancel disabled={deleting}>Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting || (!!deleteUsage && !moveTo)}
+              onClick={(e) => {
+                e.preventDefault()
+                handleDelete()
+              }}
+              className="bg-red-600 hover:bg-red-700"
+            >
+              {deleting ? "Удаление..." : deleteUsage ? "Перенести и удалить" : "Удалить"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

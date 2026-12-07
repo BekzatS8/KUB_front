@@ -62,6 +62,17 @@ export async function saveMyReportTable(
   await api.put(`/reports/table/my/${id}`, { content, title })
 }
 
+// Дописать строки в конец своего листа (перенос/копирование выделенных строк
+// на другой лист, например «Отмена»). Столбцы сервер сопоставляет по названию,
+// порядок вкладок не меняется.
+export async function appendRowsToMyReportTable(
+  id: number,
+  columns: string[],
+  rows: string[][],
+): Promise<void> {
+  await api.post(`/reports/table/my/${id}/append-rows`, { columns, rows })
+}
+
 export async function deleteMyReportTable(id: number): Promise<void> {
   await api.delete(`/reports/table/my/${id}`)
 }
