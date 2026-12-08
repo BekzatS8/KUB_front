@@ -16,7 +16,7 @@ export type DocumentDepartmentScope =
 
 export const DEPARTMENT_SCOPES: { scope: DocumentDepartmentScope; label: string }[] = [
   { scope: 'sales', label: 'Отдел продаж' },
-  { scope: 'visa', label: 'Визовый отдел' },
+  { scope: 'visa', label: 'Отдел сопровождения' },
   { scope: 'partner', label: 'Партнёрский отдел' },
   { scope: 'hr', label: 'Отдел кадров' },
   { scope: 'legal', label: 'Юридический отдел' },
