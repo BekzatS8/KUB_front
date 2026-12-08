@@ -95,23 +95,22 @@ export class TokenManager {
     }
 
     try {
-      console.log('Performing proactive token refresh...')
-      const { refresh_token } = await import('@/src/api/auth.api')
-      const response = await refresh_token({ refresh_token: refreshToken })
-      
-      // Reschedule next refresh if we got a new access token
-      const newAccessToken = response?.tokens?.access_token || response?.access_token
-      if (newAccessToken) {
-        this.scheduleTokenRefresh(newAccessToken)
-        console.log('Proactive token refresh completed successfully')
-      } else {
-        console.warn('Proactive refresh completed but no new access token received')
+      // Через общую с перехватчиком очередь: несколько вкладок не продлевают
+      // сессию одновременно одним токеном.
+      const { refreshSession } = await import('@/src/api/index')
+      const current = localStorage.getItem('auth_token') || this.getCookie('auth_token')
+      const newAccessToken = await refreshSession(current)
+      if (!newAccessToken) {
+        // Сессия кончилась — выход сделает перехватчик на следующем запросе.
+        this.clearRefreshTimer()
       }
     } catch (error) {
+      // Сервер недоступен — попробуем через минуту, не выходя из системы.
       console.error('Proactive token refresh failed:', error)
-      // Don't logout here, let the interceptor handle it on next API call
-      // But clear the timer to prevent repeated failed attempts
       this.clearRefreshTimer()
+      this.refreshTimer = setTimeout(() => {
+        this.proactiveRefresh().catch(() => {})
+      }, 60_000)
     }
   }
 
