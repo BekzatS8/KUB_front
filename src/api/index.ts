@@ -148,19 +148,77 @@ api.interceptors.request.use((config) => {
 
 import { clearAuthData } from "@/lib/auth";
 
-// Refresh token mutex to prevent race conditions
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+// Продление сессии. Сотрудники держат CRM открытой в нескольких вкладках, и
+// раньше вкладки продлевали сессию одновременно одним refresh-токеном: одна
+// успевала, вторая получала 401 и выкидывала на экран входа все вкладки
+// (визовый отдел — по 10–15 раз в день, 08.12.2026). Теперь продление идёт под
+// общей для вкладок блокировкой, и вкладка, дождавшись очереди, сперва
+// проверяет, не продлила ли сессию соседняя.
+let refreshPromise: Promise<string | null> | null = null
 
-// Add subscriber to be notified when token is refreshed
-function addRefreshSubscriber(callback: (token: string) => void) {
-  refreshSubscribers.push(callback);
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : undefined
+  if (locks?.request) {
+    return locks.request('kub-auth-refresh', fn)
+  }
+  return fn()
 }
 
-// Notify all subscribers that token has been refreshed
-function notifyRefreshSubscribers(token: string) {
-  refreshSubscribers.forEach(callback => callback(token));
-  refreshSubscribers = [];
+function freshToken(token: string | null, stale?: string | null): string | null {
+  if (!token || token === stale) return null
+  return tokenManager.isTokenExpiringSoon(token) ? null : token
+}
+
+/**
+ * Продлевает сессию и возвращает новый access-токен.
+ * null — refresh-токена нет или сервер его отверг: сессия кончилась.
+ * Исключение — сервер недоступен (сеть, 5xx, выкладка): выходить нельзя.
+ * staleToken — токен, с которым запрос получил 401; если в хранилище уже
+ * другой свежий токен, его и возвращаем без похода на сервер.
+ */
+export function refreshSession(staleToken?: string | null): Promise<string | null> {
+  if (refreshPromise) return refreshPromise
+  refreshPromise = withRefreshLock(async () => {
+    const before = getAuthToken()
+    const adopted = freshToken(before, staleToken)
+    if (adopted) {
+      tokenManager.scheduleTokenRefresh(adopted)
+      return adopted
+    }
+    const refreshToken = getRefreshToken()
+    if (!refreshToken) return null
+    try {
+      const refreshApi = axios.create({
+        baseURL,
+        headers: { "Content-Type": "application/json" },
+        timeout: 30000,
+      })
+      const resp = await refreshApi.post('/auth/refresh', { refresh_token: refreshToken })
+      const data = resp.data
+      const newAccess = data?.tokens?.access_token || data?.access_token
+      const newRefresh = data?.tokens?.refresh_token || data?.refresh_token
+      if (newRefresh) setRefreshToken(newRefresh)
+      if (newAccess) setAuthToken(newAccess)
+      return newAccess || null
+    } catch (e: any) {
+      // Пока ждали ответа, соседняя вкладка могла продлить сессию сама
+      // (браузер без navigator.locks).
+      const other = freshToken(getAuthToken(), before)
+      if (other) return other
+      const st = e?.response?.status
+      if (st === 400 || st === 401) return null
+      throw e
+    }
+  }).finally(() => {
+    refreshPromise = null
+  })
+  return refreshPromise
+}
+
+function requestToken(config: any): string | null {
+  const h = config?.headers
+  const raw = (typeof h?.get === 'function' ? h.get('Authorization') : h?.Authorization) || ''
+  return String(raw).replace(/^Bearer\s+/i, '') || null
 }
 
 // Response interceptor: attempt refresh on 401/403, otherwise normalize error
@@ -192,66 +250,22 @@ api.interceptors.response.use(
         return Promise.reject(error);
       }
 
-      // If already refreshing, wait for the new token
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          addRefreshSubscriber((token: string) => {
-            originalRequest.headers['Authorization'] = `Bearer ${token}`;
-            resolve(api(originalRequest));
-          });
-        });
-      }
-
-      console.log('Attempting token refresh...');
       originalRequest._retry = true;
-      isRefreshing = true;
-      
       try {
-        const refreshToken = getRefreshToken();
-        if (refreshToken) {
-          // Create a new axios instance for refresh to avoid interceptor loop
-          const refreshApi = axios.create({
-            baseURL,
-            headers: {
-              "Content-Type": "application/json",
-            },
-            timeout: 30000,
-          });
-          
-          const resp = await refreshApi.post('/auth/refresh', { refresh_token: refreshToken });
-          const data = resp.data;
-          
-          // Handle different response formats
-          const newAccess = data?.tokens?.access_token || data?.access_token;
-          const newRefresh = data?.tokens?.refresh_token || data?.refresh_token;
-
-          if (newAccess) {
-            setAuthToken(newAccess);
-            console.log('Access token refreshed successfully');
-            // Notify all waiting requests
-            notifyRefreshSubscribers(newAccess);
-          }
-          if (newRefresh) {
-            setRefreshToken(newRefresh);
-            console.log('Refresh token rotated successfully');
-          }
-
-          // Update original request with new token
-          if (newAccess) {
-            originalRequest.headers['Authorization'] = `Bearer ${newAccess}`;
-            console.log('Retrying original request with new token');
-            return api(originalRequest);
-          }
-        } else {
-          console.log('No refresh token available');
-          await forceLogout('No refresh token available. Please login again.');
+        const newAccess = await refreshSession(requestToken(originalRequest));
+        if (!newAccess) {
+          await forceLogout('Session expired. Please login again.');
+          return Promise.reject(error);
         }
-      } catch (refreshError) {
-        console.error('Token refresh failed:', refreshError);
-        await forceLogout('Failed to refresh session. Please login again.');
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
+        originalRequest.headers['Authorization'] = `Bearer ${newAccess}`;
+        return api(originalRequest);
+      } catch (refreshError: any) {
+        // Сервер не ответил на продление (сеть, перезапуск при выкладке) —
+        // сотрудника не выкидываем, запрос просто не выполнился.
+        console.error('Token refresh failed (server unavailable):', refreshError);
+        const unavailable = new Error('Сервер временно недоступен. Повторите действие через минуту.');
+        (unavailable as any).status = 503;
+        return Promise.reject(unavailable);
       }
     }
 

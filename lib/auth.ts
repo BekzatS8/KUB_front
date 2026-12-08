@@ -318,7 +318,7 @@ export function getUserRoleText(role: string | undefined): string {
     management: 'Руководство',
     quality_control: 'Отдел контроля качества',
     sales: 'Менеджер по продажам (МОП)',
-    visa: 'Визовый отдел',
+    visa: 'Отдел сопровождения',
     partner: 'Менеджер по партнёрам',
     hr: 'Отдел кадров',
     legal: 'Офис-менеджер',

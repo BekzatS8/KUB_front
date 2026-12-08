@@ -18,6 +18,9 @@ const LEGAL_PREFIXES = [
 
 // Разделы, открытые только перечисленным ролям.
 const RESTRICTED: { prefix: string; roles: string[] }[] = [
+  // Лента — только у администратора и руководства, как и пункт меню. Менеджеры
+  // попадали в неё через колокольчик (замечание 08.12.2026).
+  { prefix: "/feed", roles: ["system_admin", "admin", "management"] },
   // Сотрудники и зарплаты — администратор, руководство, отдел кадров (п.1),
   // офис-менеджер (04.12.2026)
   { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr", "legal"] },

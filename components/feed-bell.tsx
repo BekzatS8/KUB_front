@@ -5,14 +5,17 @@
  *  - у ревьюеров (админ/руководство/контроль) — заявки на одобрение;
  *  - у остальных — их собственные заявки в ожидании (напр. документ на проверке).
  * Опрашивает Ленту раз в 15с; при появлении новых заявок у ревьюера играет звук.
- * Клик — переход в Ленту. Прячется, если нет доступа к Ленте.
+ * Клик — переход в Ленту. Показывается только тем, у кого Лента есть в меню
+ * (админ, руководство): менеджеры через колокольчик попадали в раздел, которого
+ * у них нет (замечание 08.12.2026).
  */
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { listFeedEvents } from "@/src/api/feed.api";
-import { getCurrentUser, getRoleCode } from "@/lib/auth";
+import { useRoleCode } from "@/lib/use-role-code";
+import { canAccessPath } from "@/lib/route-access";
 import { playNotificationSound } from "@/lib/notification-sound";
 
 const POLL_MS = 15000;
@@ -23,13 +26,15 @@ export function FeedBell() {
   const [visible, setVisible] = useState(false);
   const prev = useRef<number | null>(null);
 
-  const roleCode = getRoleCode(getCurrentUser());
-  const isReviewer =
-    roleCode === "system_admin" ||
-    roleCode === "management" ||
-    roleCode === "quality_control";
+  const roleCode = useRoleCode();
+  const allowed = !!roleCode && canAccessPath(roleCode, "/feed");
+  const isReviewer = allowed;
 
   useEffect(() => {
+    if (!allowed) {
+      setVisible(false);
+      return;
+    }
     let stopped = false;
 
     const poll = async () => {
@@ -56,9 +61,9 @@ export function FeedBell() {
       stopped = true;
       clearInterval(id);
     };
-  }, [isReviewer]);
+  }, [allowed, isReviewer]);
 
-  if (!visible) return null;
+  if (!allowed || !visible) return null;
 
   return (
     <button

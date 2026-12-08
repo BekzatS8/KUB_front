@@ -660,7 +660,7 @@ export default function UsersPage() {
           { id: Roles.MANAGEMENT, label: "Руководство" },
           { id: Roles.SALES, label: "Менеджеры (МОП)" },
           { id: Roles.OPERATOR, label: "Операторы" },
-          { id: Roles.VISA, label: "Визовый отдел" },
+          { id: Roles.VISA, label: "Отдел сопровождения" },
           { id: Roles.PARTNER, label: "Партнёрский" },
           { id: Roles.HR, label: "Отдел кадров" },
           { id: Roles.LEGAL, label: "Офис-менеджеры" },
