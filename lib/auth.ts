@@ -254,9 +254,11 @@ export function hasPermission(userRole: string | undefined, requiredPermissions:
       'documents:write',
     ],
     visa: [
-      // визовый отдел: лиды/клиенты/задачи; сделок нет; документы — просмотр+отправка
+      // Отдел сопровождения: лиды/клиенты/задачи; сделки — только просмотр
+      // (08.12.2026); документы — просмотр+отправка
       'leads:read',
       'leads:write',
+      'deals:read',
       'clients:read',
       'clients:write',
       'tasks:read',
