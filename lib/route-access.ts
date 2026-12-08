@@ -25,6 +25,28 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr", "legal"] },
   // Мессенджер VISARIO — не для визового отдела и МОП (замечание 30.11.2026)
   { prefix: "/whatsapp-child", roles: ["system_admin", "admin", "management", "quality_control", "partner", "legal", "operator"] },
+
+  // Ниже — те же роли, что видят пункт в меню: по прямой ссылке открывались
+  // разделы, которых у роли в меню нет (замечание 08.12.2026).
+  // Аналитика — право reports.view: админ, руководство, контроль качества.
+  { prefix: "/analytics", roles: ["system_admin", "admin", "management", "quality_control"] },
+  // Отчёты сотрудников — как пункт меню (сопровождению — отчёты коллег по отделу).
+  { prefix: "/reports/team", roles: ["system_admin", "admin", "management", "quality_control", "visa"] },
+  // Обращения с сайта — право clients.view (нет у кадров).
+  { prefix: "/site-tickets", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
+  // Пользователи — админ (в «Настройках»), руководство и отдел кадров.
+  { prefix: "/users", roles: ["system_admin", "admin", "management", "hr"] },
+  // Настройки, филиалы и роли — только администратор.
+  { prefix: "/settings", roles: ["system_admin", "admin"] },
+  { prefix: "/branches", roles: ["system_admin", "admin"] },
+  { prefix: "/roles", roles: ["system_admin", "admin"] },
+  // Лиды, клиенты, календарь и мессенджер — всем рабочим ролям, кроме отдела
+  // кадров (у кадров этих пунктов в меню нет).
+  { prefix: "/deals", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
+  { prefix: "/leads", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
+  { prefix: "/clients", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
+  { prefix: "/calendar", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
+  { prefix: "/whatsapp", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
 ]
 
 function matches(pathname: string, prefix: string): boolean {
