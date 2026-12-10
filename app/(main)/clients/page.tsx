@@ -636,8 +636,9 @@ export default function ClientsPage() {
   // Get fresh user data for each render
   const user = freshUserData || getCurrentUser();
   const userRole = getRoleCode(user);
-  // Визовый и партнёрский отделы не создают клиентов (по матрице — только редактирование с подтверждением)
-  const canCreate = user && hasPermission(userRole, ["clients:write"]) && userRole !== 'visa' && userRole !== 'partner';
+  // Партнёрский отдел клиентов не создаёт; отдел сопровождения (visa) —
+  // создаёт с 10.12.2026, правит по-прежнему через подтверждение.
+  const canCreate = user && hasPermission(userRole, ["clients:write"]) && userRole !== 'partner';
   const canEdit = user && hasPermission(userRole, ["clients:write"]);
   const canDelete = user && hasPermission(userRole, ["clients:write"]);
 

@@ -5,6 +5,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from 'next/navigation'
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import {
   Card,
@@ -91,10 +92,9 @@ function ResetPasswordPageContent() {
                   Новый пароль
                 </Label>
                 <div className="relative group">
-                  <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
-                  <Input
+                  <Lock className="pointer-events-none z-10 absolute left-3 top-3 h-4 w-4 text-gray-400 group-hover:text-primary transition-colors" />
+                  <PasswordInput
                     id="password"
-                    type="password"
                     placeholder="Введите новый пароль"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

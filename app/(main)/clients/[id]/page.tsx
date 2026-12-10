@@ -1112,33 +1112,59 @@ function DealsSection({ client }: { client: Client }) {
     </div>
   )
 
+  // Как таблица «Лиды → Таблица», но без клиента и лида — они и так видны
+  // в карточке (замечание 10.12.2026). Строка открывает карточку лида.
+  const money = (v: unknown) => Number(v || 0).toLocaleString("ru-RU")
   return (
-    <div className="space-y-2">
-      {deals.map((deal) => (
-        <Card
-          key={deal.id}
-          className="p-3 hover:shadow-sm transition-shadow cursor-pointer"
-          onClick={() => router.push(`/deals?id=${deal.id}`)}
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-medium text-sm">Сделка #{deal.id}</span>
-                <Badge variant="outline" className={`text-xs ${DEAL_STATUS_COLORS[deal.status] || ""}`}>
-                  {DEAL_STATUS_LABELS[deal.status] || deal.status}
-                </Badge>
-                {(deal.is_archived || deal.archived) && (
-                  <Badge variant="outline" className="text-xs bg-slate-100 text-slate-500">Архив</Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{deal.amount} {deal.currency}</span>
-                {deal.created_at && <span>{formatDate(deal.created_at)}</span>}
-              </div>
-            </div>
-          </div>
-        </Card>
-      ))}
+    <div className="overflow-x-auto rounded-md border">
+      <table className="w-full min-w-[560px] text-sm">
+        <thead className="bg-slate-50 text-left text-xs text-muted-foreground">
+          <tr>
+            <th className="px-3 py-2 font-medium">Сумма</th>
+            <th className="px-3 py-2 font-medium">Взнос / Остаток</th>
+            <th className="px-3 py-2 font-medium">Ответственный</th>
+            <th className="px-3 py-2 font-medium">Статус</th>
+            <th className="px-3 py-2 font-medium">Дата</th>
+          </tr>
+        </thead>
+        <tbody>
+          {deals.map((deal) => {
+            const prepayment = Number((deal as any).prepayment || 0)
+            const rest = Math.max(0, Number(deal.amount || 0) - prepayment)
+            const leadId = (deal as any).lead_id
+            return (
+              <tr
+                key={deal.id}
+                className={`border-t ${leadId ? "cursor-pointer hover:bg-slate-50" : ""}`}
+                onClick={() => leadId && router.push(`/leads/${leadId}`)}
+                title={leadId ? "Открыть карточку лида" : undefined}
+              >
+                <td className="px-3 py-2.5 font-medium whitespace-nowrap">
+                  {money(deal.amount)}{deal.currency && deal.currency !== "KZT" ? ` ${deal.currency}` : ""}
+                </td>
+                <td className="px-3 py-2.5 whitespace-nowrap">
+                  <span className="font-medium">{money(prepayment)}</span>
+                  <span className="text-muted-foreground"> / {money(rest)}</span>
+                </td>
+                <td className="px-3 py-2.5">{(deal as any).owner_name || "—"}</td>
+                <td className="px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge variant="outline" className={`text-xs ${DEAL_STATUS_COLORS[deal.status] || ""}`}>
+                      {DEAL_STATUS_LABELS[deal.status] || deal.status}
+                    </Badge>
+                    {(deal.is_archived || deal.archived) && (
+                      <Badge variant="outline" className="text-xs bg-slate-100 text-slate-500">Архив</Badge>
+                    )}
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                  {deal.created_at ? formatDate(deal.created_at) : "—"}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }

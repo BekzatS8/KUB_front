@@ -1,14 +1,16 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Save, RotateCcw, Upload, Trash2, ImagePlus } from "lucide-react";
+import { Save, RotateCcw, Upload, Trash2, ImagePlus, Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/components/ui/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AuthenticatedAvatarImage } from "@/components/authenticated-avatar-image";
 import * as ProfileAPI from "@/src/api/profile.api";
 import { changeOwnPassword } from "@/src/api/users.api";
@@ -53,6 +55,9 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [avatarSaving, setAvatarSaving] = useState(false);
+  // Фото профиля — в отдельном окне по нажатию на аватар (замечание 10.12.2026:
+  // блок на странице занимал слишком много места).
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0, scale: 1, size: 192 });
@@ -174,6 +179,7 @@ export default function ProfilePage() {
       setUser(updated);
       setSelectedFile(null);
       if (inputRef.current) inputRef.current.value = "";
+      setPhotoOpen(false);
       toast({ title: "Фото загружено" });
     } catch {
       toast({ variant: "destructive", title: "Ошибка", description: "Не удалось сохранить аватар" });
@@ -188,6 +194,7 @@ export default function ProfilePage() {
       const updated = await ProfileAPI.deleteAvatar();
       setUser(updated);
       setSelectedFile(null);
+      setPhotoOpen(false);
       toast({ title: "Аватар удалён" });
     } catch {
       toast({ variant: "destructive", title: "Ошибка", description: "Не удалось удалить аватар" });
@@ -226,10 +233,23 @@ export default function ProfilePage() {
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="flex items-center gap-4">
-              <Avatar className="h-20 w-20">
-                <AuthenticatedAvatarImage src={user.avatar_url || user.avatar?.url} alt={fullName(user)} className="h-full w-full object-cover" />
-                <AvatarFallback className="text-xl">{initials(user)}</AvatarFallback>
-              </Avatar>
+              <button
+                type="button"
+                onClick={() => setPhotoOpen(true)}
+                className="group relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                title="Изменить фото профиля"
+              >
+                <Avatar className="h-20 w-20">
+                  <AuthenticatedAvatarImage src={user.avatar_url || user.avatar?.url} alt={fullName(user)} className="h-full w-full object-cover" />
+                  <AvatarFallback className="text-xl">{initials(user)}</AvatarFallback>
+                </Avatar>
+                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  <Camera className="h-6 w-6" />
+                </span>
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-primary text-white shadow">
+                  <Camera className="h-3.5 w-3.5" />
+                </span>
+              </button>
               <div className="min-w-0">
                 <p className="font-semibold text-slate-900 truncate">{fullName(user)}</p>
                 <p className="text-sm text-slate-500 truncate">{user.email}</p>
@@ -275,12 +295,19 @@ export default function ProfilePage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Фото профиля</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">
-          <div className="space-y-3">
+      <Dialog
+        open={photoOpen}
+        onOpenChange={(open) => {
+          setPhotoOpen(open);
+          if (!open) setSelectedFile(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Фото профиля</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-6">
+          <div className="flex flex-col gap-3">
             <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onFileChange} />
             <Button type="button" variant="outline" onClick={() => inputRef.current?.click()}>
               <ImagePlus className="h-4 w-4 mr-2" />
@@ -350,8 +377,9 @@ export default function ProfilePage() {
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        </DialogContent>
+      </Dialog>
 
       <Card>
         <CardHeader>
@@ -361,17 +389,17 @@ export default function ProfilePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label htmlFor="pw_current">Текущий пароль</Label>
-              <Input id="pw_current" type="password" autoComplete="current-password" value={pwForm.current}
+              <PasswordInput id="pw_current" autoComplete="current-password" value={pwForm.current}
                 onChange={(e) => setPwForm((p) => ({ ...p, current: e.target.value }))} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="pw_next">Новый пароль</Label>
-              <Input id="pw_next" type="password" autoComplete="new-password" value={pwForm.next}
+              <PasswordInput id="pw_next" autoComplete="new-password" value={pwForm.next}
                 onChange={(e) => setPwForm((p) => ({ ...p, next: e.target.value }))} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="pw_confirm">Повторите новый</Label>
-              <Input id="pw_confirm" type="password" autoComplete="new-password" value={pwForm.confirm}
+              <PasswordInput id="pw_confirm" autoComplete="new-password" value={pwForm.confirm}
                 onChange={(e) => setPwForm((p) => ({ ...p, confirm: e.target.value }))} />
             </div>
           </div>

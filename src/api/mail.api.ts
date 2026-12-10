@@ -1,7 +1,10 @@
 import api from './index'
 
-// Модуль «Почта» (04.12.2026): у каждого сотрудника свой ящик (IMAP/SMTP),
-// как в Thunderbird. Чужие ящики не видит никто.
+// Модуль «Почта» (04.12.2026): у каждого сотрудника свои ящики (IMAP/SMTP),
+// как в Thunderbird; с 10.12.2026 их может быть несколько. Чужие ящики не
+// видит никто. accountId — какой из ящиков (не указан — первый).
+
+const acc = (accountId?: number) => (accountId ? { account_id: accountId } : {})
 
 export type MailSecurity = 'ssl' | 'starttls' | 'none'
 
@@ -12,6 +15,7 @@ export interface MailServer {
 }
 
 export interface MailAccount {
+  id: number
   email: string
   display_name: string
   username: string
@@ -21,6 +25,7 @@ export interface MailAccount {
   status: 'ok' | 'auth_error' | 'error'
   last_error: string
   last_sync_at: string | null
+  unread?: number
 }
 
 export interface MailAccountInput {
@@ -96,31 +101,37 @@ export async function get_mail_presets(): Promise<MailPreset[]> {
   return Array.isArray(res.data?.items) ? res.data.items : []
 }
 
-export async function get_mail_account(): Promise<MailAccount | null> {
-  const res = await api.get('/mail/account')
-  return res.data?.account ?? null
-}
-
-export async function save_mail_account(input: MailAccountInput): Promise<MailAccount> {
-  const res = await api.put('/mail/account', input, SLOW)
-  return res.data.account
-}
-
-export async function update_mail_signature(signature: string, display_name: string): Promise<void> {
-  await api.patch('/mail/account', { signature, display_name })
-}
-
-export async function delete_mail_account(): Promise<void> {
-  await api.delete('/mail/account')
-}
-
-export async function list_mail_folders(): Promise<MailFolder[]> {
-  const res = await api.get('/mail/folders')
+export async function list_mail_accounts(): Promise<MailAccount[]> {
+  const res = await api.get('/mail/accounts')
   return Array.isArray(res.data?.items) ? res.data.items : []
 }
 
-export async function sync_mail(folder_id?: number): Promise<void> {
-  await api.post('/mail/sync', { folder_id: folder_id ?? 0 }, SLOW)
+export async function get_mail_account(accountId?: number): Promise<MailAccount | null> {
+  const res = await api.get('/mail/account', { params: acc(accountId) })
+  return res.data?.account ?? null
+}
+
+// accountId не указан — подключить новый ящик (или обновить ящик с тем же адресом).
+export async function save_mail_account(input: MailAccountInput, accountId?: number): Promise<MailAccount> {
+  const res = await api.put('/mail/account', input, { params: acc(accountId), ...SLOW })
+  return res.data.account
+}
+
+export async function update_mail_signature(signature: string, display_name: string, accountId?: number): Promise<void> {
+  await api.patch('/mail/account', { signature, display_name }, { params: acc(accountId) })
+}
+
+export async function delete_mail_account(accountId?: number): Promise<void> {
+  await api.delete('/mail/account', { params: acc(accountId) })
+}
+
+export async function list_mail_folders(accountId?: number): Promise<MailFolder[]> {
+  const res = await api.get('/mail/folders', { params: acc(accountId) })
+  return Array.isArray(res.data?.items) ? res.data.items : []
+}
+
+export async function sync_mail(folder_id?: number, accountId?: number): Promise<void> {
+  await api.post('/mail/sync', { folder_id: folder_id ?? 0 }, { params: acc(accountId), ...SLOW })
 }
 
 export async function list_mail_messages(params: {
@@ -128,6 +139,7 @@ export async function list_mail_messages(params: {
   page?: number
   size?: number
   q?: string
+  account_id?: number
 }): Promise<{ items: MailMessage[]; total: number }> {
   const res = await api.get('/mail/messages', { params, ...SLOW })
   return { items: Array.isArray(res.data?.items) ? res.data.items : [], total: res.data?.total ?? 0 }
@@ -164,11 +176,13 @@ export async function download_mail_attachment(id: number, att: MailAttachment):
 }
 
 export interface MailSendInput {
+  account_id?: number
   to: string
   cc?: string
   bcc?: string
   subject: string
   text: string
+  html?: string // текст с оформлением из редактора
   reply_to?: number
   forward_of?: number
   files?: File[]
@@ -181,6 +195,8 @@ export async function send_mail(input: MailSendInput): Promise<void> {
   if (input.bcc) fd.append('bcc', input.bcc)
   fd.append('subject', input.subject)
   fd.append('text', input.text)
+  if (input.html) fd.append('html', input.html)
+  if (input.account_id) fd.append('account_id', String(input.account_id))
   if (input.reply_to) fd.append('reply_to', String(input.reply_to))
   if (input.forward_of) fd.append('forward_of', String(input.forward_of))
   for (const f of input.files ?? []) fd.append('files', f, f.name)

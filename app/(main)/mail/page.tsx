@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, Archive, ArrowLeft, File as FileIcon, FileText, Forward, Inbox, Loader2, Mail, MailOpen,
-  Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Star, Trash2, X,
+  Paperclip, PenSquare, Plus, Printer, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Star, Trash2, X,
 } from "lucide-react";
+import { RichEditor, type RichEditorHandle } from "@/components/mail/rich-editor";
+import { printMail } from "@/components/mail/print-mail";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomSelect } from "@/components/ui/custom-select";
@@ -19,13 +22,14 @@ import { cn } from "@/lib/utils";
 import {
   type MailAccount, type MailAccountInput, type MailAddress, type MailFolder, type MailMessage,
   type MailPreset, type MailSecurity,
-  delete_mail_account, delete_mail_message, download_mail_attachment, get_mail_account, get_mail_message,
-  get_mail_presets, list_mail_folders, list_mail_messages, move_mail_message, save_mail_account, send_mail,
+  delete_mail_account, delete_mail_message, download_mail_attachment, get_mail_message,
+  get_mail_presets, list_mail_accounts, list_mail_folders, list_mail_messages, move_mail_message, save_mail_account, send_mail,
   set_mail_flags, sync_mail, update_mail_signature,
 } from "@/src/api/mail.api";
 
-// Раздел «Почта» (04.12.2026): свой ящик сотрудника, как в Thunderbird —
-// папки, список писем, чтение, ответ, пересылка, вложения.
+// Раздел «Почта» (04.12.2026): свои ящики сотрудника, как в Thunderbird —
+// папки, список писем, чтение, ответ, пересылка, вложения. С 10.12.2026 — несколько
+// ящиков с переключением, редактор с оформлением и печать.
 
 const PAGE_SIZE = 50;
 const POLL_MS = 60000;
@@ -72,8 +76,9 @@ const SECURITY_OPTIONS = [
   { value: "none", label: "Нет (только тестовый сервер)" },
 ];
 
-function ConnectForm({ initial, onSaved, onCancel }: {
+function ConnectForm({ initial, adding, onSaved, onCancel }: {
   initial: MailAccount | null;
+  adding?: boolean; // подключение ещё одного ящика
   onSaved: (a: MailAccount) => void;
   onCancel?: () => void;
 }) {
@@ -117,7 +122,7 @@ function ConnectForm({ initial, onSaved, onCancel }: {
     setError("");
     setSaving(true);
     try {
-      const saved = await save_mail_account({ ...form, password: form.password || undefined });
+      const saved = await save_mail_account({ ...form, password: form.password || undefined }, initial?.id);
       toast({ title: "Ящик подключён", description: saved.email });
       onSaved(saved);
     } catch (e: any) {
@@ -153,7 +158,7 @@ function ConnectForm({ initial, onSaved, onCancel }: {
       <div className="flex items-center gap-3">
         <div className="rounded-xl bg-blue-50 p-2.5"><Mail className="h-6 w-6 text-blue-600" /></div>
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">{initial ? "Подключение ящика" : "Подключите свою почту"}</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{initial ? "Подключение ящика" : adding ? "Добавить ещё один ящик" : "Подключите свою почту"}</h2>
           <p className="text-sm text-slate-500">Письма будут видны только вам.</p>
         </div>
       </div>
@@ -172,8 +177,7 @@ function ConnectForm({ initial, onSaved, onCancel }: {
       </div>
       <div className="space-y-1.5">
         <Label>Пароль от почты</Label>
-        <Input
-          type="password" autoComplete="new-password"
+        <PasswordInput autoComplete="new-password"
           placeholder={initial ? "Оставьте пустым, чтобы не менять" : ""}
           value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
         />
@@ -227,10 +231,12 @@ interface ComposeState {
   reply_to?: number;
   forward_of?: number;
   quoted?: string; // подпись над полем: на что отвечаем
+  account_id?: number; // с какого ящика (ответ — всегда с ящика исходного письма)
 }
 
-function ComposeDialog({ state, onClose, onSent }: {
+function ComposeDialog({ state, accounts, onClose, onSent }: {
   state: ComposeState | null;
+  accounts: MailAccount[];
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -240,6 +246,7 @@ function ComposeDialog({ state, onClose, onSent }: {
   const [showCc, setShowCc] = useState(false);
   const [sending, setSending] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<RichEditorHandle>(null);
 
   useEffect(() => {
     setForm(state);
@@ -249,11 +256,21 @@ function ComposeDialog({ state, onClose, onSent }: {
 
   if (!form) return null;
   const totalSize = files.reduce((s, f) => s + f.size, 0);
+  const isReply = !!(form.reply_to || form.forward_of);
+  const from = accounts.find((a) => a.id === form.account_id) ?? accounts[0];
+
+  const print = () => printMail({
+    subject: form.subject,
+    meta: [["От", from ? from.email : ""], ["Кому", form.to], ["Копия", form.cc]],
+    html: editorRef.current?.html(),
+  });
 
   const submit = async () => {
     setSending(true);
     try {
-      await send_mail({ ...form, files });
+      const html = editorRef.current?.isEmpty() ? "" : editorRef.current?.html() ?? "";
+      const text = editorRef.current?.text() ?? "";
+      await send_mail({ ...form, account_id: from?.id, text, html, files });
       toast({ title: "Письмо отправлено" });
       onSent();
     } catch (e: any) {
@@ -271,6 +288,18 @@ function ComposeDialog({ state, onClose, onSent }: {
           <DialogDescription className={form.quoted ? "" : "sr-only"}>{form.quoted || "Новое письмо"}</DialogDescription>
         </DialogHeader>
         <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+          {accounts.length > 1 && !isReply && (
+            <div className="flex items-center gap-2">
+              <Label className="w-16 shrink-0 text-slate-500">От</Label>
+              <div className="min-w-0 flex-1">
+                <CustomSelect
+                  value={String(from?.id ?? "")}
+                  onChange={(v) => setForm({ ...form, account_id: Number(v) })}
+                  options={accounts.map((a) => ({ value: String(a.id), label: a.display_name ? `${a.display_name} <${a.email}>` : a.email }))}
+                />
+              </div>
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <Label className="w-16 shrink-0 text-slate-500">Кому</Label>
             <Input value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} placeholder="адрес@пример.kz, ещё@пример.kz" />
@@ -292,11 +321,7 @@ function ComposeDialog({ state, onClose, onSent }: {
             <Label className="w-16 shrink-0 text-slate-500">Тема</Label>
             <Input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
           </div>
-          <Textarea
-            className="min-h-[220px] text-sm" value={form.text} autoFocus
-            onChange={(e) => setForm({ ...form, text: e.target.value })}
-            placeholder="Текст письма"
-          />
+          <RichEditor ref={editorRef} placeholder="Текст письма" onPrint={print} className="min-h-[260px]" />
           {(form.reply_to || form.forward_of) && (
             <p className="text-xs text-slate-500">
               {form.forward_of ? "Исходное письмо и его вложения будут добавлены ниже." : "Исходное письмо будет процитировано ниже."} Подпись добавится сама.
@@ -374,8 +399,18 @@ function MailBody({ message, showImages }: { message: MailMessage; showImages: b
 
 export default function MailPage() {
   const { toast } = useToast();
-  const [account, setAccount] = useState<MailAccount | null | undefined>(undefined);
+  // Все ящики сотрудника; undefined — ещё грузятся. Открыт один из них.
+  const [accounts, setAccounts] = useState<MailAccount[] | undefined>(undefined);
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const account = accounts?.find((a) => a.id === accountId) ?? accounts?.[0] ?? null;
+  const setAccount = (upd: MailAccount | null | ((a: MailAccount | null) => MailAccount | null)) =>
+    setAccounts((list) => {
+      if (!list || !account) return list;
+      const next = typeof upd === "function" ? upd(account) : upd;
+      return next ? list.map((a) => (a.id === next.id ? { ...a, ...next } : a)) : list;
+    });
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [folders, setFolders] = useState<MailFolder[]>([]);
   const [folderId, setFolderId] = useState<number | null>(null);
@@ -396,28 +431,49 @@ export default function MailPage() {
 
   const folder = folders.find((f) => f.id === folderId) ?? null;
 
+  const curId = account?.id;
+
+  // Значок в меню — непрочитанные во «Входящих» всех ящиков.
   const publishUnread = (fs: MailFolder[]) => {
     const inbox = fs.find((f) => f.role === "inbox");
-    window.dispatchEvent(new CustomEvent("kub:mail-unread", { detail: { count: inbox?.unread ?? 0 } }));
+    const others = (accounts ?? []).filter((a) => a.id !== curId).reduce((s, a) => s + (a.unread ?? 0), 0);
+    if (curId) setAccounts((list) => list?.map((a) => (a.id === curId ? { ...a, unread: inbox?.unread ?? 0 } : a)));
+    window.dispatchEvent(new CustomEvent("kub:mail-unread", { detail: { count: (inbox?.unread ?? 0) + others } }));
   };
 
+  const loadAccounts = useCallback(async (selectId?: number) => {
+    const list = await list_mail_accounts();
+    setAccounts(list);
+    setAccountId((cur) => {
+      const want = selectId ?? cur;
+      return want && list.some((a) => a.id === want) ? want : list[0]?.id ?? null;
+    });
+    return list;
+  }, []);
+
   const loadFolders = useCallback(async () => {
-    const fs = await list_mail_folders();
+    if (!curId) return [];
+    const fs = await list_mail_folders(curId);
     setFolders(fs);
     publishUnread(fs);
     setFolderId((cur) => (cur && fs.some((f) => f.id === cur) ? cur : fs.find((f) => f.role === "inbox")?.id ?? fs[0]?.id ?? null));
     return fs;
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [curId]);
 
   useEffect(() => {
-    get_mail_account()
-      .then((a) => setAccount(a))
-      .catch((e) => { setAccount(null); toast({ title: "Почта", description: errText(e), variant: "destructive" }); });
-  }, [toast]);
+    loadAccounts().catch((e) => { setAccounts([]); toast({ title: "Почта", description: errText(e), variant: "destructive" }); });
+  }, [loadAccounts, toast]);
 
+  // Сменили ящик — папки и письма другого ящика.
   useEffect(() => {
-    if (account) loadFolders().catch((e) => toast({ title: "Почта", description: errText(e), variant: "destructive" }));
-  }, [account, loadFolders, toast]);
+    setFolders([]);
+    setFolderId(null);
+    setMessages([]);
+    setSelectedId(null);
+    setMessage(null);
+    if (curId) loadFolders().catch((e) => toast({ title: "Почта", description: errText(e), variant: "destructive" }));
+  }, [curId, loadFolders, toast]);
 
   const loadList = useCallback(async (opts: { page?: number; silent?: boolean } = {}) => {
     if (!folderId) return;
@@ -426,7 +482,7 @@ export default function MailPage() {
     try {
       // При тихом обновлении перечитываем столько, сколько уже показано.
       const size = opts.silent ? Math.min(100, Math.max(PAGE_SIZE, page * PAGE_SIZE)) : PAGE_SIZE;
-      const res = await list_mail_messages({ folder_id: folderId, page: opts.silent ? 1 : p, size, q: q || undefined });
+      const res = await list_mail_messages({ folder_id: folderId, page: opts.silent ? 1 : p, size, q: q || undefined, account_id: curId });
       setTotal(res.total);
       setMessages((prev) => (p > 1 && !opts.silent ? [...prev, ...res.items] : res.items));
       if (!opts.silent) setPage(p);
@@ -435,7 +491,7 @@ export default function MailPage() {
     } finally {
       if (!opts.silent) setListLoading(false);
     }
-  }, [folderId, q, page, toast]);
+  }, [folderId, q, page, toast, curId]);
 
   useEffect(() => {
     setMessages([]);
@@ -450,7 +506,7 @@ export default function MailPage() {
   useEffect(() => {
     if (!folderId) return;
     let cancelled = false;
-    sync_mail(folderId)
+    sync_mail(folderId, curId)
       .then(() => {
         if (cancelled) return;
         loadFolders().catch(() => {});
@@ -463,24 +519,24 @@ export default function MailPage() {
 
   // Раз в минуту — счётчики и список (почту на сервере проверяет фоновая задача).
   useEffect(() => {
-    if (!account) return;
+    if (!curId) return;
     const t = setInterval(() => {
       if (document.hidden) return;
       loadFolders().catch(() => {});
       loadList({ silent: true });
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [account, loadFolders, loadList]);
+  }, [curId, loadFolders, loadList]);
 
   const doSync = async () => {
     setSyncing(true);
     try {
-      await sync_mail(folderId ?? undefined);
+      await sync_mail(folderId ?? undefined, curId);
       await loadFolders();
       await loadList({ page: 1 });
     } catch (e: any) {
       toast({ title: "Не удалось проверить почту", description: errText(e), variant: "destructive" });
-      get_mail_account().then(setAccount).catch(() => {});
+      loadAccounts().catch(() => {});
     } finally {
       setSyncing(false);
     }
@@ -578,7 +634,7 @@ export default function MailPage() {
   };
   const saveSettings = async () => {
     try {
-      await update_mail_signature(sigForm.signature, sigForm.display_name);
+      await update_mail_signature(sigForm.signature, sigForm.display_name, curId);
       setAccount((a) => (a ? { ...a, ...sigForm } : a));
       setSettingsOpen(false);
       toast({ title: "Сохранено" });
@@ -588,14 +644,14 @@ export default function MailPage() {
   };
   const disconnect = async () => {
     try {
-      await delete_mail_account();
+      await delete_mail_account(curId);
       setConfirmDisconnect(false);
       setSettingsOpen(false);
-      setAccount(null);
       setFolders([]);
       setFolderId(null);
       setMessages([]);
-      publishUnread([]);
+      const left = await loadAccounts();
+      window.dispatchEvent(new CustomEvent("kub:mail-unread", { detail: { count: left.reduce((s, a) => s + (a.unread ?? 0), 0) } }));
     } catch (e: any) {
       toast({ title: "Не удалось отключить", description: errText(e), variant: "destructive" });
     }
@@ -603,16 +659,18 @@ export default function MailPage() {
 
   // ── Отрисовка ──
 
-  if (account === undefined) {
+  if (accounts === undefined) {
     return <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>;
   }
-  if (!account || editing) {
+  if (!account || editing || adding) {
     return (
       <div className="flex h-full items-start justify-center overflow-y-auto py-4 sm:items-center">
         <ConnectForm
-          initial={account}
-          onSaved={(a) => { setAccount(a); setEditing(false); }}
-          onCancel={account ? () => setEditing(false) : undefined}
+          key={adding ? "new" : account?.id ?? "first"}
+          initial={adding ? null : account}
+          adding={adding}
+          onSaved={(a) => { setEditing(false); setAdding(false); loadAccounts(a.id).catch(() => {}); }}
+          onCancel={account ? () => { setEditing(false); setAdding(false); } : undefined}
         />
       </div>
     );
@@ -664,6 +722,16 @@ export default function MailPage() {
             options={moveTargets.map((f) => ({ value: String(f.id), label: folderTitle(f) }))}
           />
         )}
+        <Button
+          variant="ghost" size="sm" title="Печать"
+          onClick={() => printMail({
+            subject: message.subject,
+            meta: [["От", addrFull(message.from)], ["Кому", addrList(message.to)], ["Копия", addrList(message.cc)], ["Дата", fullDate(message.sent_at)]],
+            html: message.body_html, text: message.body_text, showRemoteImages: showImages,
+          })}
+        >
+          <Printer className="h-4 w-4" />
+        </Button>
         <Button variant="ghost" size="sm" title={folder?.role === "trash" ? "Удалить навсегда" : "В корзину"} onClick={() => doDelete(message)}>
           <Trash2 className="h-4 w-4 text-red-500" />
         </Button>
@@ -710,11 +778,23 @@ export default function MailPage() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* Шапка */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto min-w-0">
-          <h1 className="text-xl font-bold text-slate-900">Почта</h1>
-          <p className="truncate text-xs text-slate-500">{account.email}</p>
+        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-900">Почта</h1>
+            {accounts.length <= 1 && <p className="truncate text-xs text-slate-500">{account.email}</p>}
+          </div>
+          {accounts.length > 1 && (
+            <CustomSelect
+              value={String(account.id)} triggerClassName="h-9 min-w-[12rem] max-w-[18rem] text-xs" dropdownWidth={280}
+              onChange={(v) => setAccountId(Number(v))}
+              options={accounts.map((a) => ({ value: String(a.id), label: a.email + (a.id !== account.id && a.unread ? ` (${a.unread})` : "") }))}
+            />
+          )}
+          <Button variant="outline" size="sm" onClick={() => setAdding(true)} title="Подключить ещё один почтовый ящик">
+            <Plus className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Добавить</span>
+          </Button>
         </div>
-        <Button onClick={() => setCompose({ to: "", cc: "", bcc: "", subject: "", text: "" })} title="Написать письмо">
+        <Button onClick={() => setCompose({ to: "", cc: "", bcc: "", subject: "", text: "", account_id: account.id })} title="Написать письмо">
           <PenSquare className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Написать</span>
         </Button>
         <Button variant="outline" onClick={doSync} disabled={syncing} title="Проверить почту">
@@ -816,7 +896,7 @@ export default function MailPage() {
       </Card>
 
       <ComposeDialog
-        state={compose} onClose={() => setCompose(null)}
+        state={compose} accounts={accounts} onClose={() => setCompose(null)}
         onSent={() => {
           const replied = compose?.reply_to;
           setCompose(null);
