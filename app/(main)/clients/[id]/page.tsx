@@ -1114,6 +1114,12 @@ function DealsSection({ client }: { client: Client }) {
 
   // Как таблица «Лиды → Таблица», но без клиента и лида — они и так видны
   // в карточке (замечание 10.12.2026). Строка открывает карточку лида.
+  // Сопровождение видит сделки всех филиалов, а лиды — только своего, поэтому
+  // сделку чужого филиала оно только смотрит в таблице (11.12.2026).
+  const me = getCurrentUser() as any
+  const myBranch = me?.branch?.id ?? me?.branch_id
+  const leadHidden = (deal: Deal) =>
+    getRoleCode(me) === "visa" && (deal as any).branch_id != null && myBranch != null && (deal as any).branch_id !== myBranch
   const money = (v: unknown) => Number(v || 0).toLocaleString("ru-RU")
   return (
     <div className="overflow-x-auto rounded-md border">
@@ -1131,7 +1137,7 @@ function DealsSection({ client }: { client: Client }) {
           {deals.map((deal) => {
             const prepayment = Number((deal as any).prepayment || 0)
             const rest = Math.max(0, Number(deal.amount || 0) - prepayment)
-            const leadId = (deal as any).lead_id
+            const leadId = leadHidden(deal) ? null : (deal as any).lead_id
             return (
               <tr
                 key={deal.id}

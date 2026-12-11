@@ -181,7 +181,17 @@ function ConnectForm({ initial, adding, onSaved, onCancel }: {
           placeholder={initial ? "Оставьте пустым, чтобы не менять" : ""}
           value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
         />
-        {(presetId === "gmail" || presetId === "yandex" || presetId === "mailru") && (
+        {presetId === "gmail" && (
+          <p className="text-xs text-slate-500">
+            Обычный пароль от Gmail не подойдёт. Нужен «пароль приложения» из 16 букв: включите в аккаунте Google
+            двухэтапную проверку, затем создайте пароль на{" "}
+            <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+              myaccount.google.com/apppasswords
+            </a>{" "}
+            и вставьте его сюда.
+          </p>
+        )}
+        {(presetId === "yandex" || presetId === "mailru") && (
           <p className="text-xs text-slate-500">Этот сервис требует отдельный «пароль приложения» — его создают в настройках безопасности ящика.</p>
         )}
       </div>
