@@ -95,6 +95,39 @@ export async function listSiteTickets(params: { status?: string; page?: number; 
   return res.data as { data: SiteTicket[]; total: number; page: number; size: number }
 }
 
+// Заявки с сайта: лиды, созданные формами kubvisa.kz. Клиент в CRM для них
+// появляется только после подписания договора (замечания 13.12.2026).
+export interface SiteLeadRequest {
+  id: number
+  created_at: string
+  kind: string
+  lead_id?: number
+  lead_title: string
+  full_name: string
+  phone: string
+  country: string
+  city: string
+  branch_name: string
+  owner_name: string
+  status_code: string
+  status_name: string
+  has_deal: boolean
+  client_id?: number
+  possible_duplicate: boolean
+}
+
+export const SITE_REQUEST_KINDS: Record<string, string> = {
+  consultation: 'Консультация',
+  visa: 'Виза',
+  franchise: 'Франшиза',
+  vacancy: 'Вакансия',
+}
+
+export async function listSiteLeadRequests(params: { q?: string; page?: number; size?: number }) {
+  const res = await api.get('/site-tickets/requests', { params })
+  return res.data as { data: SiteLeadRequest[]; total: number; page: number; size: number }
+}
+
 export async function getSiteTicketsNewCount(): Promise<number> {
   const res = await api.get('/site-tickets/count')
   return Number(res.data?.new) || 0

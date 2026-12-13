@@ -16,6 +16,9 @@ import { Badge } from "@/components/ui/badge"
 import * as FunnelsAPI from "@/src/api/funnels.api"
 import * as FunnelStagesAPI from "@/src/api/funnel-stages.api"
 import { getMyPermissions } from "@/src/api/permissions.api"
+import { useSearchParams } from "next/navigation"
+import { cn } from "@/lib/utils"
+import { FunnelTransitionsPanel } from "@/components/settings/funnel-transitions-panel"
 import type { Funnel, UpsertFunnelRequest } from "@/src/models/funnels.model"
 import type { FunnelStage, FunnelStageType, UpsertFunnelStageRequest } from "@/src/models/funnel-stages.model"
 
@@ -47,6 +50,11 @@ const emptyStageForm: UpsertFunnelStageRequest = {
 }
 
 export default function FunnelsPage() {
+  const searchParams = useSearchParams()
+  const initialTab = searchParams.get("tab")
+  const [tab, setTab] = useState<"funnels" | "stages" | "transitions">(
+    initialTab === "transitions" || initialTab === "stages" ? initialTab : "funnels"
+  )
   const [funnels, setFunnels] = useState<Funnel[]>([])
   const [canManage, setCanManage] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -293,12 +301,29 @@ export default function FunnelsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900">Воронки</h1>
-          <p className="text-slate-600">Управление CRM-воронками по отделам и филиалам</p>
-        </div>
+    <div className="space-y-4">
+      {/* Воронки, этапы и переходы — одна страница с вкладками (замечания 13.12.2026) */}
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Воронки</h1>
+        <p className="text-sm text-slate-600">Воронки по отделам и филиалам, их этапы и правила переходов</p>
+      </div>
+      <div className="inline-flex rounded-lg border bg-white p-0.5">
+        {([["funnels", "Воронки"], ["stages", "Этапы"], ["transitions", "Переходы"]] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={cn("rounded-md px-3 py-1 text-sm", tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "transitions" && <FunnelTransitionsPanel embedded />}
+
+      {tab === "funnels" && (<>
+      <div className="flex flex-wrap justify-end gap-2">
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={load} disabled={isLoading}>
             <RefreshCw className="mr-2 h-4 w-4" />
@@ -419,6 +444,9 @@ export default function FunnelsPage() {
         </CardContent>
       </Card>
 
+      </>)}
+
+      {tab === "stages" && (
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -527,6 +555,7 @@ export default function FunnelsPage() {
           </Table>
         </CardContent>
       </Card>
+      )}
 
       <Dialog open={isStageDialogOpen} onOpenChange={setIsStageDialogOpen}>
         <DialogContent>

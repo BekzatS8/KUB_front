@@ -137,50 +137,48 @@ import {
 import type { DocumentTemplate, SignHistoryEvent } from "@/src/api/documents.api"
 import type { Document, DocType, DocStatus, SignStatus } from "@/src/models/documents.model"
 import { PdfViewer } from "@/components/ui/pdf-viewer-simple"
+import { getBranchOptions } from "@/src/api/branches.api"
 import { TemplatePreviewModal } from "@/components/template-preview-modal"
 import { SendForSignatureModal } from "@/components/send-for-signature-modal"
 import UploadOwnDocumentModal from "@/components/upload-own-document-modal"
 
 // ─── Constants ───────────────────────────────────────────────────
 
+// Отделы на странице «Документы» (замечания 13.12.2026): кадры, юристы,
+// контроль качества и руководство отсюда убраны — у них свои разделы.
+const DOC_MENU_SCOPES: DocumentDepartmentScope[] = ['sales', 'visa', 'partner']
+
+// Названия типов для документов, чей шаблон скрыт или ещё не загрузился с
+// сервера. Основной источник — названия шаблонов с бэкенда (typeLabel ниже):
+// раньше здесь были устаревшие подписи («Договор 50/50 (рус)», «АВР KUB
+// Group»), а у новых типов показывался код (замечания 13.12.2026).
 const docTypeLabels: Record<string, string> = {
-    contract_paid_full_ru: "Договор полной оплаты (рус)",
-    contract_paid_50_50_ru: "Договор 50/50 (рус)",
-    contract_free_ru: "Договор (бесплатный, рус)",
+    contract_paid_full_ru: "Договор 100%",
+    contract_paid_50_50_ru: "Договор 50% + 50%",
+    contract_ukaby_30_35_35: "Договор 30% + 35% + 35%",
+    contract_language_courses: "Договор на обучение",
+    contract_free_ru: "Договор (бесплатный)",
+    addendum_c01_extension: "Доп. соглашение С-01 (продление сроков)",
+    addendum_k01_korea: "Доп. соглашение К-01 (Корея)",
+    addendum_korea: "Доп. соглашение (Корея)",
     refund_application: "Заявление на возврат",
     pause_application: "Заявление на паузу",
-    avr_kub_group: "АВР KUB Group",
-    receipt_refund_full: "Расписка о полном возврате",
-    receipt_refund_partial: "Расписка о частичном возврате",
-    cancel_appointment: "Заявление на отмену записи",
+    avr_kub_group: "АВР",
+    receipt_refund_full: "Расписка о получении полного возврата",
+    receipt_refund_partial: "Расписка на частичный возврат",
+    cancel_appointment: "Заявление об отмене записи",
     documents_handover_act: "Акт приёма-передачи документов",
-    visa_questionnaire: "Визовый опросник",
-    termination_transfer: "Соглашение о расторжении с передачей",
-    termination_waiver: "Соглашение о расторжении с отказом от претензий",
-    contract_language_courses: "Договор на языковые курсы",
-    addendum_korea: "Дополнительное соглашение (Корея)",
-    contract_ukaby_visa: "Договор UKABY (визовые услуги)",
+    power_of_attorney_application: "Заявление на подачу по доверенности",
+    visa_questionnaire: "Визовая анкета",
+    termination_transfer: "Заявление на расторжение и перенос",
+    termination_waiver: "Заявление на расторжение",
+    contract_ukaby_visa: "Договор (визовые услуги)",
 }
 
-// Only main types for creation
-const creatableDocTypes: { value: string; label: string }[] = [
-    { value: "contract_paid_full_ru", label: "Договор полной оплаты (рус)" },
-    { value: "contract_paid_50_50_ru", label: "Договор 50/50 (рус)" },
-    { value: "contract_free_ru", label: "Договор (бесплатный, рус)" },
-    { value: "refund_application", label: "Заявление на возврат" },
-    { value: "pause_application", label: "Заявление на паузу" },
-    { value: "avr_kub_group", label: "АВР KUB Group" },
-    { value: "receipt_refund_full", label: "Расписка о полном возврате" },
-    { value: "receipt_refund_partial", label: "Расписка о частичном возврате" },
-    { value: "cancel_appointment", label: "Заявление на отмену записи" },
-    { value: "documents_handover_act", label: "Акт приёма-передачи документов" },
-    { value: "visa_questionnaire", label: "Визовый опросник" },
-    { value: "termination_transfer", label: "Соглашение о расторжении с передачей" },
-    { value: "termination_waiver", label: "Соглашение о расторжении с отказом от претензий" },
-    { value: "contract_language_courses", label: "Договор на языковые курсы" },
-    { value: "addendum_korea", label: "Дополнительное соглашение (Корея)" },
-    { value: "contract_ukaby_visa", label: "Договор UKABY (визовые услуги)" },
-]
+// Фолбэк для окна создания, если сервер не ответил списком шаблонов.
+const creatableDocTypes: { value: string; label: string }[] = Object.entries(docTypeLabels)
+    .filter(([value]) => !["contract_free_ru", "addendum_korea", "visa_questionnaire", "contract_ukaby_visa"].includes(value))
+    .map(([value, label]) => ({ value, label }))
 
 const statusLabels: Record<string, string> = {
     draft: "Черновик",
@@ -375,7 +373,8 @@ export default function DocumentsPage() {
     const isQC = roleCode === 'quality_control'
     // Загрузка своих документов/отчётов доступна каждому отделу в свой scope
     // (ТЗ п.2.1/3); у КК создание уходит на одобрение через Ленту
-    const canUploadOwn = ['hr', 'legal', 'sales', 'visa', 'partner', 'management', 'system_admin'].includes(roleCode || '')
+    // «Загрузить документ» — только админ и руководство (замечания 13.12.2026).
+    const canUploadOwn = ['management', 'system_admin'].includes(roleCode || '')
 
     // Разделы документов (ТЗ п.2.1): «Документы отдела» — общие файлы отдела
     // (шаблоны, прайсы, регламенты), «Документы клиентов» — договоры по сделкам
@@ -414,6 +413,19 @@ export default function DocumentsPage() {
     // Шаблоны отдела: по ним генерируются документы клиентов. Раскладку по
     // отделам задаёт админ в Настройках (таблица document_template_departments).
     const [templates, setTemplates] = useState<DocumentTemplate[]>([])
+    // Названия всех шаблонов: тип документа в списках показываем названием
+    // шаблона, а не кодом (замечания 13.12.2026).
+    const [typeTitles, setTypeTitles] = useState<Record<string, string>>({})
+    useEffect(() => {
+        listDocumentTypes()
+            .then((list) => setTypeTitles(Object.fromEntries((list || []).map((t) => [t.doc_type, t.title_ru]))))
+            .catch(() => {})
+    }, [])
+    const typeLabel = (code?: string | null) => (code ? typeTitles[code] || docTypeLabels[code] || code : "")
+    // Фильтр по филиалам в документах клиентов
+    const [branchOptions, setBranchOptions] = useState<{ id: number; name: string }[]>([])
+    const [branchFilter, setBranchFilter] = useState("")
+    useEffect(() => { getBranchOptions().then(setBranchOptions).catch(() => setBranchOptions([])) }, [])
     const [templatesLoading, setTemplatesLoading] = useState(false)
     // шаблон, открытый в предпросмотре
     const [previewTpl, setPreviewTpl] = useState<DocumentTemplate | null>(null)
@@ -628,6 +640,7 @@ export default function DocumentsPage() {
         setDealIdFilter('');
         setClientIdFilter('');
         setClientTypeFilter('');
+        setBranchFilter('');
         setSortBy('created_at');
         setSortOrder('desc');
         setArchiveFilter('active');
@@ -641,7 +654,7 @@ export default function DocumentsPage() {
             params.set('page', '1');
             router.push(`${pathname}?${params.toString()}`);
         }
-    }, [statusFilter, docTypeFilter, dealIdFilter, clientIdFilter, clientTypeFilter, archiveFilter, sortBy, sortOrder]);
+    }, [statusFilter, docTypeFilter, dealIdFilter, clientIdFilter, clientTypeFilter, branchFilter, archiveFilter, sortBy, sortOrder]);
 
     // ─── Fetch Documents ─────────────────────────────────────────
 
@@ -657,6 +670,7 @@ export default function DocumentsPage() {
             if (dealIdFilter) params.deal_id = dealIdFilter
             if (clientIdFilter) params.client_id = clientIdFilter
             if (clientTypeFilter) params.client_type = clientTypeFilter
+            if (branchFilter && effectiveSection === 'client') params.branch_id = branchFilter
             if (archiveFilter !== "active") params.archive = archiveFilter
             params.sort_by = sortBy
             params.order = sortOrder
@@ -693,13 +707,21 @@ export default function DocumentsPage() {
 
     // docType задан — открываем генерацию сразу по выбранному шаблону
     // (карточка на вкладке «Документы отдела»)
+    // Поля загруженного из настроек бланка, которых CRM не знает, — менеджер
+    // вводит их сам (замечания 13.12.2026).
+    const askExtra = (docType: string): Record<string, string> => {
+        const tpl = [...templates, ...(createTemplates || [])].find((t) => t.doc_type === docType)
+        return Object.fromEntries((tpl?.ask_keys || []).map((k) => [k, ""]))
+    }
+
     const openCreate = (docType?: string) => {
+        const dt = docType || "contract_paid_full_ru"
         setCreateForm({
             client_id: "",
             client_type: "",
             deal_id: selectedDealId?.toString() || "",
-            doc_type: docType || "contract_paid_full_ru",
-            extra: {},
+            doc_type: dt,
+            extra: askExtra(dt),
         })
         setCreateError(null)
         setIsCreateOpen(true)
@@ -743,7 +765,7 @@ export default function DocumentsPage() {
             const url = URL.createObjectURL(blob)
             const a = document.createElement("a")
             a.href = url
-            a.download = `${docTypeLabels[doc.doc_type] || "document"}_${doc.id}.pdf`
+            a.download = `${typeLabel(doc.doc_type)}_${doc.id}.pdf`
             document.body.appendChild(a)
             a.click()
             a.remove()
@@ -784,7 +806,7 @@ export default function DocumentsPage() {
     }
 
     const handleDocTypeChange = (value: string) => {
-        setCreateForm({ ...createForm, doc_type: value })
+        setCreateForm({ ...createForm, doc_type: value, extra: askExtra(value) })
     }
 
     const handleExtraChange = (key: string, value: any) => {
@@ -927,7 +949,7 @@ export default function DocumentsPage() {
         // «мигал» (появлялся/исчезал). Роль в deps нужна, чтобы перечитать
         // список, когда она приезжает асинхронно (getMe) и меняется scope.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentPage, statusFilter, docTypeFilter, dealIdFilter, clientIdFilter, clientTypeFilter, archiveFilter, sortBy, sortOrder, user?.id, getRoleCode(user), departmentScope, legalOnlyMode])
+    }, [currentPage, statusFilter, docTypeFilter, dealIdFilter, clientIdFilter, clientTypeFilter, branchFilter, archiveFilter, sortBy, sortOrder, user?.id, getRoleCode(user), departmentScope, legalOnlyMode])
 
     // Update URL when filters change
     useEffect(() => {
@@ -1342,9 +1364,9 @@ export default function DocumentsPage() {
             )}
 
             {/* Выбор отдела — только тем, кому доступен не один (админ/руководство) */}
-            {effectiveSection === 'department' && availableDeptScopes.length > 1 && (
+            {effectiveSection === 'department' && availableDeptScopes.filter((s) => DOC_MENU_SCOPES.includes(s)).length > 1 && (
                 <div className="mx-6 mb-4 flex flex-wrap gap-2">
-                    {DEPARTMENT_SCOPES.filter((d) => availableDeptScopes.includes(d.scope)).map((d) => (
+                    {DEPARTMENT_SCOPES.filter((d) => availableDeptScopes.includes(d.scope) && DOC_MENU_SCOPES.includes(d.scope)).map((d) => (
                         <button
                             key={d.scope}
                             type="button"
@@ -1466,6 +1488,35 @@ export default function DocumentsPage() {
                 </Card>
             )}
 
+            {/* На вкладке отдела у продаж, сопровождения, админа и руководства —
+                только шаблоны (замечания 13.12.2026): список документов, фильтры и
+                счётчики — на вкладке «Документы клиентов». У остальных отделов
+                вкладки клиентов нет, и здесь остаются их загруженные документы. */}
+            {(effectiveSection === 'client' || !showsClientDocs) && (<>
+            {/* Филиалы — быстрый фильтр документов клиентов */}
+            {effectiveSection === 'client' && branchOptions.length > 1 && (
+                <div className="mx-6 mb-3 flex flex-wrap gap-2">
+                    {[{ id: 0, name: 'Все филиалы' }, ...branchOptions].map((b) => {
+                        const value = b.id ? String(b.id) : ''
+                        return (
+                            <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => setBranchFilter(value)}
+                                className={cn(
+                                    "rounded-lg border px-3 py-1 text-sm transition-colors",
+                                    branchFilter === value
+                                        ? "border-blue-600 bg-blue-50 text-blue-700"
+                                        : "bg-white hover:bg-slate-50"
+                                )}
+                            >
+                                {b.name}
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
+
             {/* Filters */}
             <div className="mx-6 mb-6">
                 <CollapsibleFilter defaultOpen={false}>
@@ -1509,7 +1560,9 @@ export default function DocumentsPage() {
                                             className="w-full"
                                             options={[
                                                 { value: "", label: "Все типы" },
-                                                ...creatableDocTypes
+                                                ...(Object.keys(typeTitles).length
+                                                    ? Object.entries(typeTitles).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ru'))
+                                                    : creatableDocTypes)
                                             ]}
                                         />
                                     </div>
@@ -1752,7 +1805,7 @@ export default function DocumentsPage() {
                                                     <div className="break-words leading-5 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
                                                         {(doc.scope === 'hr' || doc.scope === 'legal') && doc.title
                                                             ? doc.title
-                                                            : (docTypeLabels[doc.doc_type] || doc.doc_type)}
+                                                            : typeLabel(doc.doc_type)}
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="px-3 align-top text-sm">
@@ -1939,6 +1992,7 @@ export default function DocumentsPage() {
                     </div>
                 )}
             </Card>
+            </>)}
 
             {/* ── Create Document Dialog ─────────────────────────────── */}
             <Dialog open={isCreateOpen} onOpenChange={(open) => {
@@ -2101,7 +2155,7 @@ export default function DocumentsPage() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <Label className="text-sm text-gray-500">Тип</Label>
-                                    <p className="font-medium">{docTypeLabels[selectedDoc.doc_type] || selectedDoc.doc_type}</p>
+                                    <p className="font-medium">{typeLabel(selectedDoc.doc_type)}</p>
                                 </div>
                                 <div>
                                     <Label className="text-sm text-gray-500">Статус</Label>
@@ -2260,7 +2314,7 @@ export default function DocumentsPage() {
                         <div className="space-y-3">
                             <div className="flex items-center gap-2">
                                 <span className="text-sm text-gray-500">Тип:</span>
-                                <span className="font-medium">{docTypeLabels[reviewDoc.doc_type] || reviewDoc.doc_type}</span>
+                                <span className="font-medium">{typeLabel(reviewDoc.doc_type)}</span>
                             </div>
                             <div className="flex items-center gap-2">
                                 <span className="text-sm text-gray-500">Текущий статус:</span>
@@ -2310,7 +2364,7 @@ export default function DocumentsPage() {
                             </div>
                         </DialogTitle>
                         <DialogDescription>
-                            Документ #{signLinkDoc?.id} — {signLinkDoc ? (docTypeLabels[signLinkDoc.doc_type] || signLinkDoc.doc_type) : ""}
+                            Документ #{signLinkDoc?.id} — {signLinkDoc ? typeLabel(signLinkDoc.doc_type) : ""}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -2459,7 +2513,7 @@ export default function DocumentsPage() {
                 isOpen={isPdfViewerOpen}
                 onClose={() => setIsPdfViewerOpen(false)}
                 documentId={selectedPdfDoc?.id || 0}
-                documentName={selectedPdfDoc ? (docTypeLabels[selectedPdfDoc.doc_type] || selectedPdfDoc.doc_type) : undefined}
+                documentName={selectedPdfDoc ? typeLabel(selectedPdfDoc.doc_type) : undefined}
             />
 
             {/* ── New Send for Signature Modal (with channel selection) ──── */}
@@ -2468,7 +2522,7 @@ export default function DocumentsPage() {
                 onOpenChange={setIsNewSignModalOpen}
                 document={newSignDoc}
                 onSuccess={handleNewSignSuccess}
-                docTypeLabel={newSignDoc ? (docTypeLabels[newSignDoc.doc_type] || newSignDoc.doc_type) : undefined}
+                docTypeLabel={newSignDoc ? typeLabel(newSignDoc.doc_type) : undefined}
                 requiresApproval={!isAdmin}
             />
 

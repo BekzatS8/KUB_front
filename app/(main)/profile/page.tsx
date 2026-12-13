@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Save, RotateCcw, Upload, Trash2, ImagePlus, Camera } from "lucide-react";
+import { Save, RotateCcw, Upload, Trash2, ImagePlus, Camera, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -67,6 +67,15 @@ export default function ProfilePage() {
   const { toast } = useToast();
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
   const [pwSaving, setPwSaving] = useState(false);
+  // Соцсети и интересы (замечания 13.12.2026)
+  const [extras, setExtras] = useState<ProfileAPI.ProfileExtras>({ social_links: [], interests: "" });
+  const [savedExtras, setSavedExtras] = useState<ProfileAPI.ProfileExtras>({ social_links: [], interests: "" });
+
+  useEffect(() => {
+    ProfileAPI.getProfileExtras()
+      .then((x) => { setExtras(x); setSavedExtras(x); })
+      .catch(() => {});
+  }, []);
 
   async function changePassword() {
     if (!pwForm.current || !pwForm.next) {
@@ -137,6 +146,12 @@ export default function ProfilePage() {
       const updated = await ProfileAPI.updateProfile(form);
       setUser(updated);
       setForm(formFromUser(updated));
+      const x = await ProfileAPI.saveProfileExtras({
+        social_links: extras.social_links.filter((l) => l.value.trim()),
+        interests: extras.interests,
+      });
+      setExtras(x);
+      setSavedExtras(x);
       toast({ title: "Профиль сохранён" });
     } catch {
       toast({ variant: "destructive", title: "Ошибка", description: "Не удалось сохранить профиль" });
@@ -147,7 +162,11 @@ export default function ProfilePage() {
 
   const resetForm = () => {
     if (user) setForm(formFromUser(user));
+    setExtras(savedExtras);
   };
+
+  const setLink = (i: number, patch: Partial<ProfileAPI.SocialLink>) =>
+    setExtras((p) => ({ ...p, social_links: p.social_links.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
 
   const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -219,75 +238,110 @@ export default function ProfilePage() {
     return <div className="p-8 text-slate-600">Не удалось загрузить данные профиля</div>;
   }
 
+  const currentAvatar = user.avatar_url || user.avatar?.url;
+
   return (
-    <div className="space-y-6">
+    <div className="max-w-5xl space-y-4">
       <div>
-        <h1 className="text-3xl font-bold text-slate-900">Профиль</h1>
-        <p className="text-slate-600">{user.email}</p>
+        <h1 className="text-2xl font-bold text-slate-900">Профиль</h1>
+        <p className="text-sm text-slate-600">{user.email}</p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-6">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[280px_1fr]">
         <Card>
-          <CardHeader>
-            <CardTitle>Основная информация</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex items-center gap-4">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setPhotoOpen(true)}
                 className="group relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 title="Изменить фото профиля"
               >
-                <Avatar className="h-20 w-20">
-                  <AuthenticatedAvatarImage src={user.avatar_url || user.avatar?.url} alt={fullName(user)} className="h-full w-full object-cover" />
-                  <AvatarFallback className="text-xl">{initials(user)}</AvatarFallback>
+                <Avatar className="h-16 w-16">
+                  <AuthenticatedAvatarImage src={currentAvatar} alt={fullName(user)} className="h-full w-full object-cover" />
+                  <AvatarFallback className="text-lg">{initials(user)}</AvatarFallback>
                 </Avatar>
                 <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
-                  <Camera className="h-6 w-6" />
+                  <Camera className="h-5 w-5" />
                 </span>
-                <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-primary text-white shadow">
-                  <Camera className="h-3.5 w-3.5" />
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-primary text-white shadow">
+                  <Camera className="h-3 w-3" />
                 </span>
               </button>
               <div className="min-w-0">
-                <p className="font-semibold text-slate-900 truncate">{fullName(user)}</p>
-                <p className="text-sm text-slate-500 truncate">{user.email}</p>
+                <p className="truncate font-semibold text-slate-900">{fullName(user)}</p>
+                <p className="truncate text-xs text-slate-500">{user.email}</p>
               </div>
             </div>
-            <Readonly label="Роль" value={roleName} />
-            <Readonly label="Филиал" value={user.branch?.name || "-"} />
-            <Readonly label="Должность" value={user.position || "-"} />
-            <Readonly label="Статус" value={user.is_active ? "Активен" : "Неактивен"} />
+            <div className="divide-y rounded-md border text-sm">
+              <Readonly label="Роль" value={roleName} />
+              <Readonly label="Филиал" value={user.branch?.name || "—"} />
+              <Readonly label="Должность" value={user.position || "—"} />
+              <Readonly label="Статус" value={user.is_active ? "Активен" : "Неактивен"} />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Личные данные</CardTitle>
+          <CardHeader className="p-4 pb-2">
+            <CardTitle className="text-base">Личные данные</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <CardContent className="space-y-3 p-4 pt-0">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <Field label="Фамилия" value={form.last_name} onChange={(v) => updateField("last_name", v)} />
               <Field label="Имя" value={form.first_name} onChange={(v) => updateField("first_name", v)} />
               <Field label="Отчество" value={form.middle_name} onChange={(v) => updateField("middle_name", v)} />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="ИИН" value={form.iin} onChange={(v) => updateField("iin", v)} />
               <Field label="Телефон" value={form.phone} onChange={(v) => updateField("phone", v)} />
+              <Field label="Адрес" value={form.address} onChange={(v) => updateField("address", v)} />
             </div>
-            <Field label="Адрес" value={form.address} onChange={(v) => updateField("address", v)} />
-            <div className="space-y-2">
-              <Label htmlFor="extra_info">Дополнительная информация</Label>
-              <Textarea id="extra_info" value={form.extra_info} onChange={(e) => updateField("extra_info", e.target.value)} />
+            <div className="space-y-1">
+              <Label htmlFor="extra_info" className="text-xs text-slate-500">Дополнительная информация</Label>
+              <Textarea id="extra_info" rows={2} value={form.extra_info} onChange={(e) => updateField("extra_info", e.target.value)} />
             </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-slate-500">Социальные сети</Label>
+                <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs"
+                  disabled={extras.social_links.length >= 20}
+                  onClick={() => setExtras((p) => ({ ...p, social_links: [...p.social_links, { network: "instagram", value: "" }] }))}>
+                  <Plus className="h-3.5 w-3.5" />Добавить
+                </Button>
+              </div>
+              {extras.social_links.length === 0 && <p className="text-xs text-slate-400">Не указаны</p>}
+              {extras.social_links.map((l, i) => {
+                const net = ProfileAPI.SOCIAL_NETWORKS.find((n) => n.value === l.network);
+                return (
+                  <div key={i} className="flex gap-2">
+                    <select className="h-9 w-36 shrink-0 rounded-md border bg-white px-2 text-sm" value={l.network}
+                      onChange={(e) => setLink(i, { network: e.target.value })}>
+                      {ProfileAPI.SOCIAL_NETWORKS.map((n) => <option key={n.value} value={n.value}>{n.label}</option>)}
+                    </select>
+                    <Input className="h-9" value={l.value} placeholder={net?.placeholder} maxLength={300}
+                      onChange={(e) => setLink(i, { value: e.target.value })} />
+                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" title="Убрать"
+                      onClick={() => setExtras((p) => ({ ...p, social_links: p.social_links.filter((_, j) => j !== i) }))}>
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="interests" className="text-xs text-slate-500">Интересы и хобби</Label>
+              <Textarea id="interests" rows={2} maxLength={1000} placeholder="Например: футбол, путешествия, чтение"
+                value={extras.interests} onChange={(e) => setExtras((p) => ({ ...p, interests: e.target.value }))} />
+            </div>
+
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={resetForm} disabled={saving}>
-                <RotateCcw className="h-4 w-4 mr-2" />
+              <Button variant="outline" size="sm" onClick={resetForm} disabled={saving}>
+                <RotateCcw className="mr-2 h-4 w-4" />
                 Отменить
               </Button>
-              <Button onClick={saveProfile} disabled={saving}>
-                <Save className="h-4 w-4 mr-2" />
+              <Button size="sm" onClick={saveProfile} disabled={saving}>
+                <Save className="mr-2 h-4 w-4" />
                 Сохранить
               </Button>
             </div>
@@ -345,12 +399,16 @@ export default function ProfilePage() {
                   }}
                 />
               ) : (
-                <div className="h-full w-full flex items-center justify-center text-3xl font-semibold text-slate-500">
+                // Новое фото ещё не выбрано — показываем текущее (замечания 13.12.2026)
+                <div className="relative h-full w-full flex items-center justify-center text-3xl font-semibold text-slate-500">
                   {initials(user)}
+                  {currentAvatar && (
+                    <AuthenticatedAvatarImage src={currentAvatar} alt={fullName(user)} className="absolute inset-0 h-full w-full object-cover" />
+                  )}
                 </div>
               )}
             </div>
-            <p className="text-sm text-slate-600">Так будет выглядеть ваша аватарка</p>
+            <p className="text-sm text-slate-600">{previewUrl ? "Так будет выглядеть ваша аватарка" : currentAvatar ? "Текущее фото" : "Фото не загружено"}</p>
             <div className="max-w-sm space-y-2">
               <Label htmlFor="zoom">Масштаб</Label>
               <Input
@@ -381,31 +439,36 @@ export default function ProfilePage() {
         </DialogContent>
       </Dialog>
 
+      {/* Пароли — в один столбец слева, с подсказкой (замечания 13.12.2026) */}
       <Card>
-        <CardHeader>
-          <CardTitle>Смена пароля</CardTitle>
+        <CardHeader className="p-4 pb-2">
+          <CardTitle className="text-base">Смена пароля</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pw_current">Текущий пароль</Label>
+        <CardContent className="p-4 pt-0">
+          <div className="max-w-sm space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="pw_current" className="text-xs text-slate-500">Текущий пароль</Label>
               <PasswordInput id="pw_current" autoComplete="current-password" value={pwForm.current}
                 onChange={(e) => setPwForm((p) => ({ ...p, current: e.target.value }))} />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="pw_next">Новый пароль</Label>
+            <div className="space-y-1">
+              <Label htmlFor="pw_next" className="text-xs text-slate-500">Новый пароль</Label>
               <PasswordInput id="pw_next" autoComplete="new-password" value={pwForm.next}
                 onChange={(e) => setPwForm((p) => ({ ...p, next: e.target.value }))} />
+              <p className="text-xs text-slate-500">
+                Не короче 6 символов. Надёжнее — 8 и больше, с буквами разного регистра, цифрами и знаками; не используйте дату рождения и пароль от другой почты.
+              </p>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="pw_confirm">Повторите новый</Label>
+            <div className="space-y-1">
+              <Label htmlFor="pw_confirm" className="text-xs text-slate-500">Повторите новый пароль</Label>
               <PasswordInput id="pw_confirm" autoComplete="new-password" value={pwForm.confirm}
                 onChange={(e) => setPwForm((p) => ({ ...p, confirm: e.target.value }))} />
+              {pwForm.confirm && pwForm.next !== pwForm.confirm && (
+                <p className="text-xs text-rose-600">Пароли не совпадают</p>
+              )}
             </div>
-          </div>
-          <div className="flex justify-end">
-            <Button onClick={changePassword} disabled={pwSaving}>
-              <Save className="h-4 w-4 mr-2" />
+            <Button size="sm" onClick={changePassword} disabled={pwSaving}>
+              <Save className="mr-2 h-4 w-4" />
               {pwSaving ? "Сохранение…" : "Изменить пароль"}
             </Button>
           </div>
@@ -418,18 +481,18 @@ export default function ProfilePage() {
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const id = label.toLowerCase().replace(/\s+/g, "_");
   return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="space-y-1">
+      <Label htmlFor={id} className="text-xs text-slate-500">{label}</Label>
+      <Input id={id} className="h-9" value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
 
 function Readonly({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border bg-slate-50 px-3 py-2">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className="font-medium text-slate-900">{value}</p>
+    <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+      <span className="text-xs text-slate-500">{label}</span>
+      <span className="truncate text-right font-medium text-slate-900">{value}</span>
     </div>
   );
 }

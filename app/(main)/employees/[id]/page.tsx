@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowLeft, Ban, Download, Edit, Eye, FilePlus, FileText, Mail, MessageSquare, RotateCw, Send, User,
+  ArrowLeft, Ban, Download, Edit, Eye, FilePlus, FileText, Mail, MessageSquare, RotateCw, Send, Trash2, Upload, User,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { PhotoDialog } from "@/components/shared/photo-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -19,10 +22,11 @@ import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, formatMoney, initials } from "@/lib/employee-format";
 import { EmployeeFormDialog } from "@/components/employees/employee-form-dialog";
 import {
-  type Employee, type EmployeeDocument, type HRTemplate,
-  EMPLOYEE_DOC_STATUS_LABELS, EMPLOYEE_TYPE_LABELS, HR_TEMPLATE_KINDS,
-  fetch_employee_blob, get_employee, issue_employee_documents, list_employee_documents,
-  list_employee_positions, list_hr_templates, revoke_employee_document, send_employee_document,
+  type Employee, type EmployeeDocument, type EmployeeFile, type EmployeeFileCategory, type HRTemplate,
+  EMPLOYEE_DOC_STATUS_LABELS, EMPLOYEE_FILE_CATEGORIES, EMPLOYEE_TYPE_LABELS, HR_TEMPLATE_KINDS,
+  delete_employee_file, delete_employee_photo, fetch_employee_blob, get_employee, issue_employee_documents,
+  list_employee_documents, list_employee_files, list_employee_positions, list_hr_templates,
+  revoke_employee_document, send_employee_document, upload_employee_file, upload_employee_photo,
 } from "@/src/api/employees.api";
 
 // Карточка сотрудника (ТЗ «доработки CRM КУБ», п.1) и вкладка «Документы»
@@ -56,6 +60,16 @@ export default function EmployeeCardPage() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ doc: EmployeeDocument; url: string } | null>(null);
   const [sendDoc, setSendDoc] = useState<EmployeeDocument | null>(null);
+  // Фото крупно, с заменой и удалением (замечания 13.12.2026)
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  // Загруженные личные документы сотрудника (паспорт, дипломы, справки…)
+  const [files, setFiles] = useState<EmployeeFile[]>([]);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadCategory, setUploadCategory] = useState<EmployeeFileCategory>("passport");
+  const [uploadTitle, setUploadTitle] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [filePreview, setFilePreview] = useState<{ file: EmployeeFile; url: string } | null>(null);
 
   const errText = (err: any) => err?.response?.data?.message ?? err?.message ?? "Ошибка";
 
@@ -66,11 +80,97 @@ export default function EmployeeCardPage() {
     return list_employee_documents(employeeId).then(setDocs).catch(() => setDocs([]));
   }, [employeeId]);
 
+  const loadFiles = useCallback(() => {
+    return list_employee_files(employeeId).then(setFiles).catch(() => setFiles([]));
+  }, [employeeId]);
+
   useEffect(() => {
     setLoading(true);
-    Promise.all([loadEmployee(), loadDocs()]).finally(() => setLoading(false));
+    Promise.all([loadEmployee(), loadDocs(), loadFiles()]).finally(() => setLoading(false));
     list_employee_positions().then(setPositions).catch(() => {});
-  }, [loadEmployee, loadDocs]);
+  }, [loadEmployee, loadDocs, loadFiles]);
+
+  const changePhoto = async (file: File) => {
+    if (!/^image\/(jpeg|png)$/.test(file.type) || file.size > 5 * 1024 * 1024) {
+      toast({ title: "Фото — JPG или PNG, до 5 МБ", variant: "destructive" });
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      setEmp(await upload_employee_photo(employeeId, file));
+      toast({ title: "Фото обновлено" });
+    } catch (err) {
+      toast({ title: "Не удалось сохранить фото", description: errText(err), variant: "destructive" });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    if (!window.confirm("Удалить фото сотрудника?")) return;
+    setPhotoBusy(true);
+    try {
+      setEmp(await delete_employee_photo(employeeId));
+      toast({ title: "Фото удалено" });
+    } catch (err) {
+      toast({ title: "Не удалось удалить фото", description: errText(err), variant: "destructive" });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const submitUpload = async () => {
+    if (!uploadFile) return;
+    setBusy(true);
+    try {
+      await upload_employee_file(employeeId, uploadFile, uploadCategory, uploadTitle.trim());
+      toast({ title: "Документ загружен" });
+      setUploadOpen(false);
+      setUploadFile(null);
+      setUploadTitle("");
+      await loadFiles();
+    } catch (err) {
+      toast({ title: "Не удалось загрузить", description: errText(err), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fileBlob = (f: EmployeeFile, download = false) =>
+    fetch_employee_blob(`/employees/${employeeId}/files/${f.id}${download ? "?download=1" : ""}`);
+
+  const openFile = async (f: EmployeeFile) => {
+    try {
+      const blob = await fileBlob(f);
+      setFilePreview({ file: f, url: URL.createObjectURL(blob) });
+    } catch (err) {
+      toast({ title: "Не удалось открыть файл", description: errText(err), variant: "destructive" });
+    }
+  };
+
+  const downloadFile = async (f: EmployeeFile) => {
+    try {
+      const blob = await fileBlob(f, true);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = f.original_name || `${f.title}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (err) {
+      toast({ title: "Не удалось скачать", description: errText(err), variant: "destructive" });
+    }
+  };
+
+  const removeFile = async (f: EmployeeFile) => {
+    if (!window.confirm(`Удалить «${f.title || f.original_name}»?`)) return;
+    try {
+      await delete_employee_file(employeeId, f.id);
+      toast({ title: "Файл удалён" });
+      await loadFiles();
+    } catch (err) {
+      toast({ title: "Не удалось удалить", description: errText(err), variant: "destructive" });
+    }
+  };
 
   const openIssue = async () => {
     try {
@@ -174,10 +274,13 @@ export default function EmployeeCardPage() {
     <div className="max-w-5xl space-y-4 p-2 sm:p-4">
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => router.push("/employees")}><ArrowLeft className="h-4 w-4" /></Button>
-        <Avatar className="h-12 w-12">
-          {emp.has_photo && <AuthenticatedAvatarImage src={`/employees/${emp.id}/photo?v=${encodeURIComponent(emp.updated_at)}`} alt={emp.full_name} className="h-full w-full object-cover" />}
-          <AvatarFallback>{initials(emp.full_name)}</AvatarFallback>
-        </Avatar>
+        <button type="button" title="Фото сотрудника" onClick={() => setPhotoOpen(true)}
+          className="rounded-full transition hover:ring-2 hover:ring-primary/40 focus:outline-none">
+          <Avatar className="h-12 w-12">
+            {emp.has_photo && <AuthenticatedAvatarImage src={`/employees/${emp.id}/photo?v=${encodeURIComponent(emp.updated_at)}`} alt={emp.full_name} className="h-full w-full object-cover" />}
+            <AvatarFallback>{initials(emp.full_name)}</AvatarFallback>
+          </Avatar>
+        </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-bold">{emp.full_name}</h1>
           <p className="text-sm text-muted-foreground">{emp.position} · {EMPLOYEE_TYPE_LABELS[emp.employee_type]}</p>
@@ -187,7 +290,7 @@ export default function EmployeeCardPage() {
       </div>
 
       <div className="inline-flex rounded-lg border p-0.5">
-        {([["info", "Данные", User], ["documents", `Документы${docs.length ? ` (${docs.length})` : ""}`, FileText]] as const).map(([key, label, Icon]) => (
+        {([["info", "Данные", User], ["documents", `Документы${docs.length + files.length ? ` (${docs.length + files.length})` : ""}`, FileText]] as const).map(([key, label, Icon]) => (
           <button key={key} type="button" onClick={() => setTab(key as Tab)}
             className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-sm", tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
             <Icon className="h-4 w-4" />{label}
@@ -203,6 +306,11 @@ export default function EmployeeCardPage() {
           {row("Адрес проживания", emp.address)}
           {row("Телефон", emp.phone)}
           {row("Email", emp.email)}
+          {row("Удостоверение личности", [
+            emp.id_doc_number ? `№ ${emp.id_doc_number}` : "",
+            emp.id_doc_issued_at ? `выдано ${formatDate(emp.id_doc_issued_at)}` : "",
+            emp.id_doc_issued_by || "",
+          ].filter(Boolean).join(", "))}
           {row("Экстренный контакт", `${emp.emergency_name} (${emp.emergency_relation}), ${emp.emergency_phone}`)}
           {row("Должность", emp.position)}
           {row("Заработная плата", `${formatMoney(emp.salary)} в месяц`)}
@@ -214,10 +322,12 @@ export default function EmployeeCardPage() {
 
       {tab === "documents" && (
         <div className="space-y-2">
+          {/* Вверху — документы по шаблонам с онлайн-подписанием, внизу —
+              загруженные личные документы по видам (замечания 13.12.2026). */}
+          <h2 className="pt-1 text-sm font-semibold text-slate-700">Подписанные документы</h2>
           {docs.length === 0 ? (
-            <Card className="p-10 text-center text-muted-foreground">
-              <FileText className="mx-auto mb-2 h-10 w-10 opacity-40" />
-              <p className="text-sm">Документов пока нет. Нажмите «Выписать документ».</p>
+            <Card className="p-6 text-center text-muted-foreground">
+              <p className="text-sm">Документов по шаблонам пока нет. Нажмите «Выписать документ».</p>
             </Card>
           ) : docs.map((d) => (
             <Card key={d.id} className="p-3">
@@ -255,8 +365,92 @@ export default function EmployeeCardPage() {
               </div>
             </Card>
           ))}
+
+          <div className="flex items-center justify-between pt-4">
+            <h2 className="text-sm font-semibold text-slate-700">Загруженные документы</h2>
+            <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setUploadOpen(true)}><Upload className="h-4 w-4" />Загрузить</Button>
+          </div>
+          {files.length === 0 ? (
+            <Card className="p-6 text-center text-muted-foreground">
+              <p className="text-sm">Паспорт, удостоверение, права, дипломы, справки — загрузите кнопкой «Загрузить».</p>
+            </Card>
+          ) : EMPLOYEE_FILE_CATEGORIES.filter((c) => files.some((f) => f.category === c.value)).map((c) => (
+            <Card key={c.value} className="p-3">
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{c.label}</div>
+              <div className="divide-y">
+                {files.filter((f) => f.category === c.value).map((f) => (
+                  <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{f.title || f.original_name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {f.original_name} · {(f.size_bytes / 1024 / 1024).toFixed(1)} МБ · {formatDateTime(f.created_at)}{f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="outline" className="h-7 gap-1" onClick={() => openFile(f)}><Eye className="h-3.5 w-3.5" />Открыть</Button>
+                      <Button size="sm" variant="ghost" className="h-7 px-2" title="Скачать" onClick={() => downloadFile(f)}><Download className="h-3.5 w-3.5" /></Button>
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-rose-600" title="Удалить" onClick={() => removeFile(f)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ))}
         </div>
       )}
+
+      <PhotoDialog
+        open={photoOpen}
+        onOpenChange={setPhotoOpen}
+        title={emp.full_name}
+        src={emp.has_photo ? `/employees/${emp.id}/photo?v=${encodeURIComponent(emp.updated_at)}` : null}
+        fallback={initials(emp.full_name)}
+        hint="JPG или PNG, до 5 МБ"
+        busy={photoBusy}
+        onUpload={changePhoto}
+        onDelete={removePhoto}
+      />
+
+      <Dialog open={uploadOpen} onOpenChange={(v) => !v && setUploadOpen(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Загрузить документ</DialogTitle>
+            <DialogDescription>PDF, фото или Word, до 25 МБ</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Вид документа</Label>
+              <select className="h-9 w-full rounded-md border bg-white px-2 text-sm" value={uploadCategory}
+                onChange={(e) => setUploadCategory(e.target.value as EmployeeFileCategory)}>
+                {EMPLOYEE_FILE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Название (необязательно)</Label>
+              <Input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} placeholder="Например: Диплом бакалавра" />
+            </div>
+            <Input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUploadOpen(false)} disabled={busy}>Отмена</Button>
+            <Button onClick={submitUpload} disabled={busy || !uploadFile}>{busy ? "Загрузка…" : "Загрузить"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!filePreview} onOpenChange={(v) => { if (!v && filePreview) { URL.revokeObjectURL(filePreview.url); setFilePreview(null); } }}>
+        <DialogContent className="flex h-[90vh] max-w-5xl flex-col">
+          <DialogHeader>
+            <DialogTitle>{filePreview?.file.title || filePreview?.file.original_name}</DialogTitle>
+            <DialogDescription>{emp.full_name}</DialogDescription>
+          </DialogHeader>
+          {filePreview && (filePreview.file.mime_type.startsWith("image/")
+            ? <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto"><img src={filePreview.url} alt="" className="max-h-full max-w-full object-contain" /></div>
+            : filePreview.file.mime_type === "application/pdf"
+              ? <iframe src={filePreview.url} title="Файл" className="min-h-0 w-full flex-1 rounded border" />
+              : <p className="text-sm text-muted-foreground">Этот формат не открывается в браузере — скачайте файл.</p>)}
+        </DialogContent>
+      </Dialog>
 
       <EmployeeFormDialog open={editOpen} employee={emp} positions={positions} onClose={() => setEditOpen(false)} onSaved={(e) => setEmp(e)} />
 
@@ -267,7 +461,7 @@ export default function EmployeeCardPage() {
             <DialogDescription>Выберите один или несколько шаблонов — данные сотрудника подставятся автоматически.</DialogDescription>
           </DialogHeader>
           {templates.length === 0 ? (
-            <p className="py-4 text-sm text-muted-foreground">Шаблонов пока нет. Их загружают администратор и отдел кадров в разделе «Шаблоны документов».</p>
+            <p className="py-4 text-sm text-muted-foreground">Шаблонов пока нет. Их загружают администратор и отдел кадров: Настройки → Шаблоны документов → Отдел кадров.</p>
           ) : (
             <div className="max-h-80 space-y-1 overflow-y-auto">
               {templates.map((t) => (

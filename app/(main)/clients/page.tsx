@@ -698,6 +698,9 @@ export default function ClientsPage() {
       if (archiveFilter !== "active") params.archive = archiveFilter;
       params.sort_by = sortBy;
       params.order = sortOrder;
+      // Карточки, созданные по заявке с сайта, без сделки в «Клиентах» не
+      // показываем (замечания 13.12.2026): заявки — в «Обращениях с сайта».
+      params.hide_site_pending = 1;
 
       // Sales работает с общей базой (как visa/partner): эндпоинт выбирается по
       // переключателю clientView, без принудительного "my".
@@ -1722,8 +1725,9 @@ export default function ClientsPage() {
                 <col className="w-[56px]" />
                 <col className="w-[13%]" />
                 <col className="w-[13%]" />
-                <col className="w-[18%]" />
-                <col className="w-[160px]" />
+                <col className="w-[11%]" />
+                <col className="w-[16%]" />
+                <col className="w-[110px]" />
               </colgroup>
               <TableHeader>
                 <TableRow>
@@ -1732,6 +1736,7 @@ export default function ClientsPage() {
                   <TableHead className="px-2 w-16">Тип</TableHead>
                   <TableHead className="px-4">БИН/ИИН</TableHead>
                   <TableHead className="px-4">Телефон</TableHead>
+                  <TableHead className="px-4">Филиал</TableHead>
                   <TableHead className="px-4">Ответственный</TableHead>
                   <TableHead className="px-2 text-right">Действия</TableHead>
                 </TableRow>
@@ -1739,13 +1744,13 @@ export default function ClientsPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-24 text-center">
+                    <TableCell colSpan={8} className="h-24 text-center">
                       <Spinner />
                     </TableCell>
                   </TableRow>
                 ) : (!clients || clients.length === 0) ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-24 text-center">
+                    <TableCell colSpan={8} className="h-24 text-center">
                       Клиенты не найдены.
                     </TableCell>
                   </TableRow>
@@ -1757,7 +1762,7 @@ export default function ClientsPage() {
                         <TableCell className="px-4 align-top font-mono text-sm">{client.id}</TableCell>
                         <TableCell className="px-4 align-top">
                           <div className="flex items-center gap-3">
-                            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-200 text-sm font-medium text-gray-600 overflow-hidden">
+                            <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600 overflow-hidden">
                               <span>{(client.name || `${client.last_name || ''} ${client.first_name || ''}` || '?').trim().charAt(0).toUpperCase()}</span>
                               {client.avatar_url && (
                                 <AuthenticatedAvatarImage
@@ -1788,6 +1793,7 @@ export default function ClientsPage() {
                         </TableCell>
                         <TableCell className="px-4 align-top break-words">{client.bin_iin || client.iin || '-'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.phone || '-'}</TableCell>
+                        <TableCell className="px-4 align-top break-words text-sm">{(client as any).branch_name || '—'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.owner_name || '-'}</TableCell>
                         <TableCell className="px-2 align-top text-right">
                           <div className="flex flex-nowrap items-center justify-end gap-1">

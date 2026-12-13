@@ -48,23 +48,30 @@ import type { TelephonyCall } from "@/src/models/telephony.model"
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-const DOC_TYPE_LABELS: Record<DocType, string> = {
-  contract_paid_full_ru: "Договор (100% оплата)",
-  contract_paid_50_50_ru: "Договор (50/50)",
+// Подписи типов, пока не загрузились названия шаблонов с сервера; после
+// загрузки объект дополняется ими (в т.ч. шаблонами, добавленными в
+// Настройках) — замечания 13.12.2026.
+const DOC_TYPE_LABELS: Record<string, string> = {
+  contract_paid_full_ru: "Договор 100%",
+  contract_paid_50_50_ru: "Договор 50% + 50%",
+  contract_ukaby_30_35_35: "Договор 30% + 35% + 35%",
   contract_free_ru: "Договор (бесплатный)",
   refund_application: "Заявление на возврат",
   pause_application: "Заявление на паузу",
-  avr_kub_group: "АВР (KUB Group)",
-  receipt_refund_full: "Чек возврата (полный)",
-  receipt_refund_partial: "Чек возврата (частичный)",
-  cancel_appointment: "Отмена записи",
-  documents_handover_act: "Акт передачи документов",
+  avr_kub_group: "АВР",
+  receipt_refund_full: "Расписка о получении полного возврата",
+  receipt_refund_partial: "Расписка на частичный возврат",
+  cancel_appointment: "Заявление об отмене записи",
+  documents_handover_act: "Акт приёма-передачи документов",
   visa_questionnaire: "Визовая анкета",
-  termination_transfer: "Расторжение (перевод)",
-  termination_waiver: "Расторжение (отказ)",
-  contract_language_courses: "Договор (языковые курсы)",
+  termination_transfer: "Заявление на расторжение и перенос",
+  termination_waiver: "Заявление на расторжение",
+  contract_language_courses: "Договор на обучение",
   addendum_korea: "Доп. соглашение (Корея)",
-  contract_ukaby_visa: "Договор UKABY (визовые услуги)",
+  addendum_c01_extension: "Доп. соглашение С-01 (продление сроков)",
+  addendum_k01_korea: "Доп. соглашение К-01 (Корея)",
+  power_of_attorney_application: "Заявление на подачу по доверенности",
+  contract_ukaby_visa: "Договор (визовые услуги)",
 }
 
 const DOC_STATUS_LABELS: Record<DocStatus, string> = {
@@ -470,6 +477,15 @@ function DocumentsSection({ client }: { client: Client }) {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("")
   const [typeFilter, setTypeFilter] = useState("")
+  const [, setTitlesLoaded] = useState(0)
+  useEffect(() => {
+    DocAPI.listDocumentTypes()
+      .then((list) => {
+        for (const t of list || []) if (t.title_ru) DOC_TYPE_LABELS[t.doc_type] = t.title_ru
+        setTitlesLoaded((n) => n + 1)
+      })
+      .catch(() => {})
+  }, [])
 
   // PDF viewer state
   const [isPdfViewerOpen, setIsPdfViewerOpen] = useState(false)
@@ -859,7 +875,7 @@ function DocumentsSection({ client }: { client: Client }) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium text-sm truncate">
-                      {DOC_TYPE_LABELS[doc.doc_type as DocType] || doc.doc_type}
+                      {DOC_TYPE_LABELS[doc.doc_type] || doc.doc_type}
                     </span>
                     <Badge variant="outline" className={`text-xs ${DOC_STATUS_COLORS[doc.status] || ""}`}>
                       {DOC_STATUS_LABELS[doc.status as DocStatus] || doc.status}
@@ -943,7 +959,7 @@ function DocumentsSection({ client }: { client: Client }) {
         isOpen={isPdfViewerOpen}
         onClose={() => setIsPdfViewerOpen(false)}
         documentId={selectedPdfDoc?.id || 0}
-        documentName={selectedPdfDoc ? (DOC_TYPE_LABELS[selectedPdfDoc.doc_type as DocType] || selectedPdfDoc.doc_type) : undefined}
+        documentName={selectedPdfDoc ? (DOC_TYPE_LABELS[selectedPdfDoc.doc_type ] || selectedPdfDoc.doc_type) : undefined}
       />
 
       {/* Ревью документа: утвердить / вернуть */}
@@ -956,7 +972,7 @@ function DocumentsSection({ client }: { client: Client }) {
           {reviewDoc && (
             <div className="flex items-center gap-2 text-sm">
               <span className="text-muted-foreground">Тип:</span>
-              <span className="font-medium">{DOC_TYPE_LABELS[reviewDoc.doc_type as DocType] || reviewDoc.doc_type}</span>
+              <span className="font-medium">{DOC_TYPE_LABELS[reviewDoc.doc_type ] || reviewDoc.doc_type}</span>
               <Badge variant="outline" className={`text-xs ${DOC_STATUS_COLORS[reviewDoc.status] || ""}`}>
                 {DOC_STATUS_LABELS[reviewDoc.status as DocStatus] || reviewDoc.status}
               </Badge>
@@ -984,7 +1000,7 @@ function DocumentsSection({ client }: { client: Client }) {
         open={isSignOpen}
         onOpenChange={setIsSignOpen}
         document={signDoc}
-        docTypeLabel={signDoc ? (DOC_TYPE_LABELS[signDoc.doc_type as DocType] || signDoc.doc_type) : undefined}
+        docTypeLabel={signDoc ? (DOC_TYPE_LABELS[signDoc.doc_type ] || signDoc.doc_type) : undefined}
         onSuccess={() => { setIsSignOpen(false); loadDocs() }}
       />
 
@@ -994,7 +1010,7 @@ function DocumentsSection({ client }: { client: Client }) {
           <DialogHeader>
             <DialogTitle>История версий</DialogTitle>
             <DialogDescription>
-              {versionDoc ? DOC_TYPE_LABELS[versionDoc.doc_type as DocType] || versionDoc.doc_type : ""} (ID: {versionDoc?.id})
+              {versionDoc ? DOC_TYPE_LABELS[versionDoc.doc_type ] || versionDoc.doc_type : ""} (ID: {versionDoc?.id})
             </DialogDescription>
           </DialogHeader>
 

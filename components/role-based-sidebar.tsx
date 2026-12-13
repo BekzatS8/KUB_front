@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ArrowRightLeft,
   BarChart3,
   Building2,
   Calendar,
@@ -217,10 +216,10 @@ const MENU: NavEntry[] = [
     children: [
       { type: "item", title: "Организация", href: "/settings/organization", icon: Settings, permission: "branches.view" },
       { type: "item", title: "Филиалы", href: "/branches", icon: Building2, permission: "branches.view" },
+      // Воронки, этапы и переходы — одна страница с вкладками
       { type: "item", title: "Воронки", href: "/settings/funnels", icon: GitBranch, permission: "funnels.view" },
-      // раскладка шаблонов документов по отделам
+      // шаблоны клиентских и кадровых документов, раскладка по отделам
       { type: "item", title: "Шаблоны документов", href: "/settings/document-templates", icon: FileText, permission: "documents.update" },
-      { type: "item", title: "Переходы между воронками", href: "/settings/funnel-transitions", icon: ArrowRightLeft, permission: "funnels.update" },
       // Привязка каналов Wazzup к филиалам (разделение лидов по филиалам)
       { type: "item", title: "Каналы мессенджера", href: "/settings/messenger-channels", icon: MessageCircle, permission: "messenger.view" },
       // Интеграция сайта kubvisa.kz: ключ доступа, вебхук, тексты этапов

@@ -64,3 +64,9 @@ export async function deleteBranch(params: { id: number; move_to?: number }): Pr
     params: params.move_to ? { move_to: params.move_to } : undefined,
   })
 }
+
+/** Филиалы для фильтров (id и название) — доступно всем вошедшим. */
+export async function getBranchOptions(): Promise<{ id: number; name: string }[]> {
+  const res = await api.get('/branches/options')
+  return res.data?.items ?? []
+}

@@ -298,6 +298,11 @@ export interface DocumentTemplate {
   format?: string
   /** Отделы, которым доступен шаблон (раскладку задаёт админ, миграция 071) */
   departments?: string[]
+  /** Бланк загружен из настроек */
+  uploaded?: boolean
+  custom?: boolean
+  /** Поля загруженного бланка, которые менеджер вводит сам */
+  ask_keys?: string[]
 }
 
 // scope задан — только шаблоны этого отдела; без него — весь реестр
@@ -318,4 +323,52 @@ export async function setTemplateDepartments(docType: string, scopes: string[]):
 export async function previewDocumentTemplate(docType: string): Promise<Blob> {
   const res = await api.get(`/documents/types/${docType}/preview`, { responseType: 'blob' })
   return res.data as Blob
+}
+
+// ── Библиотека шаблонов клиентских документов (Настройки → Шаблоны) ──
+// Админ сам загружает бланки .docx: новый шаблон или новую редакцию
+// встроенного, без программиста (замечания 13.12.2026).
+export interface ClientTemplateInfo {
+  code: string
+  title: string
+  builtin_title?: string
+  builtin: boolean
+  custom: boolean
+  uploaded: boolean
+  hidden: boolean
+  original_name?: string
+  placeholders?: string[]
+  unknown_keys?: string[]
+  departments?: string[]
+  updated_at?: string
+}
+
+export async function listClientTemplates(): Promise<{ items: ClientTemplateInfo[]; known_keys: string[] }> {
+  const res = await api.get('/documents/templates')
+  return { items: res.data?.items ?? [], known_keys: res.data?.known_keys ?? [] }
+}
+
+/** Новый шаблон (code не задан) или новая редакция существующего */
+export async function uploadClientTemplate(file: File, opts: { title?: string; code?: string; scopes?: string[] }): Promise<ClientTemplateInfo> {
+  const form = new FormData()
+  form.append('file', file)
+  if (opts.title) form.append('title', opts.title)
+  if (opts.code) form.append('code', opts.code)
+  for (const s of opts.scopes ?? []) form.append('scopes', s)
+  const res = await api.post('/documents/templates', form)
+  return res.data
+}
+
+export async function updateClientTemplate(code: string, patch: { title?: string; hidden?: boolean }): Promise<void> {
+  await api.put(`/documents/templates/${code}`, patch)
+}
+
+/** Вернуть встроенному шаблону исходный бланк */
+export async function resetClientTemplateFile(code: string): Promise<void> {
+  await api.delete(`/documents/templates/${code}/file`)
+}
+
+export async function downloadClientTemplate(code: string): Promise<Blob> {
+  const res = await api.get(`/documents/templates/${code}/file`, { responseType: 'blob' })
+  return res.data
 }

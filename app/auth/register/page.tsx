@@ -69,7 +69,7 @@ export default function RegisterPage() {
         setRoles([
           { id: 10, name: "sales", description: "Менеджер по продажам", created_at: "", updated_at: "" },
           { id: 30, name: "quality_control", description: "Отдел контроля", created_at: "", updated_at: "" },
-          { id: 60, name: "visa", description: "Отдел сопровождения", created_at: "", updated_at: "" },
+          { id: 60, name: "visa", description: "Отдел сопровождения клиентов (ОСК)", created_at: "", updated_at: "" },
           { id: 70, name: "partner", description: "Партнерский отдел", created_at: "", updated_at: "" },
         ]);
       } finally {
@@ -95,7 +95,7 @@ export default function RegisterPage() {
       'quality_control': 'Отдел контроля качества',
       'management': 'Руководство',
       'admin': 'Администратор',
-      'visa': 'Отдел сопровождения',
+      'visa': 'Отдел сопровождения клиентов (ОСК)',
       'partner': 'Менеджер по партнёрам',
       'hr': 'Отдел кадров',
       'legal': 'Офис-менеджер',

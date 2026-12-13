@@ -23,11 +23,39 @@ export interface Employee {
   has_photo: boolean
   branch_id?: number
   branch_name?: string
+  /** Удостоверение личности — подставляется в кадровые шаблоны */
+  id_doc_number?: string
+  id_doc_issued_at?: string
+  id_doc_issued_by?: string
   created_at: string
   updated_at: string
 }
 
 export type EmployeeInput = Omit<Employee, 'id' | 'has_photo' | 'created_at' | 'updated_at' | 'branch_name'>
+
+export type EmployeeFileCategory = 'passport' | 'id_card' | 'driver_license' | 'diploma' | 'certificate' | 'other'
+
+/** Документ, который сотрудник принёс при трудоустройстве */
+export interface EmployeeFile {
+  id: number
+  employee_id: number
+  category: EmployeeFileCategory
+  title: string
+  original_name: string
+  mime_type: string
+  size_bytes: number
+  uploaded_by_name?: string
+  created_at: string
+}
+
+export const EMPLOYEE_FILE_CATEGORIES: { value: EmployeeFileCategory; label: string }[] = [
+  { value: 'passport', label: 'Паспорт' },
+  { value: 'id_card', label: 'Удостоверение личности' },
+  { value: 'driver_license', label: 'Водительское удостоверение' },
+  { value: 'diploma', label: 'Диплом' },
+  { value: 'certificate', label: 'Справки' },
+  { value: 'other', label: 'Прочие' },
+]
 
 export interface HRTemplate {
   id: number
@@ -150,4 +178,27 @@ export async function send_employee_document(id: number, docId: number, channel:
 export async function revoke_employee_document(id: number, docId: number): Promise<EmployeeDocument> {
   const res = await api.post(`/employees/${id}/documents/${docId}/revoke`)
   return res.data
+}
+
+export async function delete_employee_photo(id: number): Promise<Employee> {
+  const res = await api.delete(`/employees/${id}/photo`)
+  return res.data
+}
+
+export async function list_employee_files(id: number): Promise<EmployeeFile[]> {
+  const res = await api.get(`/employees/${id}/files`)
+  return res.data?.items || []
+}
+
+export async function upload_employee_file(id: number, file: File, category: EmployeeFileCategory, title: string): Promise<EmployeeFile> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('category', category)
+  form.append('title', title)
+  const res = await api.post(`/employees/${id}/files`, form)
+  return res.data
+}
+
+export async function delete_employee_file(id: number, fileId: number): Promise<void> {
+  await api.delete(`/employees/${id}/files/${fileId}`)
 }

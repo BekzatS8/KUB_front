@@ -26,7 +26,7 @@ export const getRoleName = (roleId: number) => {
     case Roles.OPERATOR:
       return "Оператор (колл-центр)";
     case Roles.VISA:
-      return "Отдел сопровождения";
+      return "Отдел сопровождения клиентов (ОСК)";
     case Roles.PARTNER:
       return "Менеджер по партнёрам";
     case Roles.HR:
@@ -53,7 +53,7 @@ export const getRoleShortName = (roleId: number) => {
     case Roles.OPERATOR:
       return "Оператор";
     case Roles.VISA:
-      return "Сопровождение";
+      return "ОСК";
     case Roles.PARTNER:
       return "Партнёры";
     case Roles.HR:

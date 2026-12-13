@@ -1462,7 +1462,7 @@ export default function DealsPage() {
                 onClick={() => setViewMode("kanban")}
               >
                 <LayoutGrid className="h-4 w-4 mr-1.5" />
-                Канбан
+                Лиды
               </Button>
               <Button
                 variant={viewMode === "table" ? "default" : "ghost"}
@@ -1471,7 +1471,7 @@ export default function DealsPage() {
                 onClick={() => setViewMode("table")}
               >
                 <List className="h-4 w-4 mr-1.5" />
-                Таблица
+                Сделки
               </Button>
             </div>
           )}
@@ -1883,27 +1883,29 @@ export default function DealsPage() {
         </CardHeader>
         <CardContent>
           <div className="overflow-hidden rounded-md border">
-            <Table className="w-full min-w-[1040px] table-fixed">
+            <Table className="w-full min-w-[1120px] table-fixed">
               {/* 9 колонок: ID, Клиент, Лид, Сумма, Взнос/Остаток, Ответственный,
                   Статус, Дата, Действия. «Валюта» убрана из таблицы (сделки почти
                   все в тенге; замечания 10.11.2026) — в карточке и форме осталась. Раньше col для «Действия» отсутствовал —
                   колонка выпадала за ширину таблицы (белый фон, съехавшие иконки). */}
               <colgroup>
                 <col className="w-[5%]" />
-                <col className="w-[15%]" />
                 <col className="w-[14%]" />
+                <col className="w-[10%]" />
                 <col className="w-[9%]" />
+                <col className="w-[8%]" />
                 <col className="w-[11%]" />
                 <col className="w-[12%]" />
                 <col className="w-[11%]" />
                 <col className="w-[9%]" />
-                <col className="w-[14%]" />
+                <col className="w-[11%]" />
               </colgroup>
               <TableHeader>
                 <TableRow>
                   <TableHead className="px-4">ID</TableHead>
                   <TableHead className="px-4">Клиент</TableHead>
                   <TableHead className="px-4">Лид</TableHead>
+                  <TableHead className="px-4">Филиал</TableHead>
                   <TableHead className="px-4">Сумма</TableHead>
                   <TableHead className="px-4">Взнос / Остаток</TableHead>
                   <TableHead className="px-4">Ответственный</TableHead>
@@ -1915,7 +1917,7 @@ export default function DealsPage() {
               <TableBody>
                 {(!deals || deals.length === 0) ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={10} className="text-center py-8 text-gray-500">
                       Нет сделок
                     </TableCell>
                   </TableRow>
@@ -1938,6 +1940,9 @@ export default function DealsPage() {
                               </Link>
                             ) : "Без лида"}
                           </div>
+                        </TableCell>
+                        <TableCell className="px-4 align-top text-sm">
+                          {(deal as any).branch_name || "—"}
                         </TableCell>
                         <TableCell className="px-4 align-top">
                           <div className="font-medium">

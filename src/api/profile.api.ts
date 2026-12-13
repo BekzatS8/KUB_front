@@ -50,3 +50,34 @@ export async function loadProtectedImage(path?: string | null): Promise<string |
   const res = await api.get(path, { responseType: 'blob' })
   return URL.createObjectURL(res.data)
 }
+
+export interface SocialLink {
+  network: string
+  value: string
+}
+
+export interface ProfileExtras {
+  social_links: SocialLink[]
+  interests: string
+}
+
+/** Соцсети и интересы пользователя (замечания 13.12.2026) */
+export async function getProfileExtras(): Promise<ProfileExtras> {
+  const res = await api.get('/profile/extras')
+  return { social_links: res.data?.social_links ?? [], interests: res.data?.interests ?? '' }
+}
+
+export async function saveProfileExtras(payload: ProfileExtras): Promise<ProfileExtras> {
+  const res = await api.put('/profile/extras', payload)
+  return { social_links: res.data?.social_links ?? [], interests: res.data?.interests ?? '' }
+}
+
+export const SOCIAL_NETWORKS: { value: string; label: string; placeholder: string }[] = [
+  { value: 'whatsapp', label: 'WhatsApp', placeholder: '+7 700 000 00 00' },
+  { value: 'telegram', label: 'Telegram', placeholder: '@username' },
+  { value: 'instagram', label: 'Instagram', placeholder: '@username' },
+  { value: 'facebook', label: 'Facebook', placeholder: 'Ссылка на профиль' },
+  { value: 'linkedin', label: 'LinkedIn', placeholder: 'Ссылка на профиль' },
+  { value: 'tiktok', label: 'TikTok', placeholder: '@username' },
+  { value: 'other', label: 'Другое', placeholder: 'Ссылка' },
+]
