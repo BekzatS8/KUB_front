@@ -53,12 +53,28 @@ export interface SiteSettings {
   api_base_url: string
 }
 
+// Этап воронки и то, как его видит клиент: код этапа визы (сделки) и код
+// статуса заявки (лиды). Пустой код — подбирается автоматически.
 export interface SiteStageTitle {
   stage_id: number
   stage_name: string
   funnel_id: number
   funnel_name: string
-  public_title: string
+  case_code: string
+  lead_code: string
+  case_effective: string
+}
+
+export interface SitePublicCode {
+  code: string
+  name: string
+  is_final: boolean
+}
+
+export interface SiteStageCodes {
+  stages: SiteStageTitle[]
+  case_codes: SitePublicCode[]
+  lead_codes: SitePublicCode[]
 }
 
 export interface SiteEventLogItem {
@@ -139,14 +155,20 @@ export async function testSiteWebhook(): Promise<{ ok: boolean; http_status: num
   return res.data
 }
 
-export async function getSiteStageTitles(): Promise<SiteStageTitle[]> {
-  const res = await api.get('/integrations/site/stage-titles')
-  return res.data?.data ?? []
+function toStageCodes(data: any): SiteStageCodes {
+  return { stages: data?.data ?? [], case_codes: data?.case_codes ?? [], lead_codes: data?.lead_codes ?? [] }
 }
 
-export async function saveSiteStageTitles(titles: { stage_id: number; public_title: string }[]): Promise<SiteStageTitle[]> {
+export async function getSiteStageTitles(): Promise<SiteStageCodes> {
+  const res = await api.get('/integrations/site/stage-titles')
+  return toStageCodes(res.data)
+}
+
+export async function saveSiteStageTitles(
+  titles: { stage_id: number; case_code: string; lead_code: string }[],
+): Promise<SiteStageCodes> {
   const res = await api.put('/integrations/site/stage-titles', { titles })
-  return res.data?.data ?? []
+  return toStageCodes(res.data)
 }
 
 export async function getSiteEventLog(): Promise<SiteEventLogItem[]> {

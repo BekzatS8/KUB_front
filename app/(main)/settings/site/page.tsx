@@ -21,6 +21,7 @@ import {
   saveSiteStageTitles,
   testSiteWebhook,
   type SiteEventLogItem,
+  type SitePublicCode,
   type SiteSettings,
   type SiteStageTitle,
 } from "@/src/api/site-integration.api"
@@ -29,11 +30,13 @@ const KINDS = [
   { code: "visa", label: "Заявки на визу" },
   { code: "vacancy", label: "Заявки на вакансию" },
   { code: "consultation", label: "Запросы на консультацию" },
+  { code: "franchise", label: "Заявки на франшизу" },
 ]
 
 const EVENT_LABELS: Record<string, string> = {
   "case.created": "Новая услуга",
   "case.stage_changed": "Смена этапа",
+  "lead.status_changed": "Статус заявки",
   "ticket.replied": "Ответ на обращение",
   "ticket.status_changed": "Статус обращения",
 }
@@ -79,6 +82,8 @@ function OneTimeSecret({ label, value, onClose }: { label: string; value: string
 export default function SiteIntegrationSettingsPage() {
   const [settings, setSettings] = useState<SiteSettings | null>(null)
   const [stages, setStages] = useState<SiteStageTitle[]>([])
+  const [caseCodes, setCaseCodes] = useState<SitePublicCode[]>([])
+  const [leadCodes, setLeadCodes] = useState<SitePublicCode[]>([])
   const [events, setEvents] = useState<SiteEventLogItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -88,7 +93,7 @@ export default function SiteIntegrationSettingsPage() {
   const [webhookURL, setWebhookURL] = useState("")
   const [branchIDs, setBranchIDs] = useState<number[]>([])
   const [funnels, setFunnels] = useState<Record<string, number>>({})
-  const [titles, setTitles] = useState<Record<number, string>>({})
+  const [codes, setCodes] = useState<Record<number, { case_code: string; lead_code: string }>>({})
   const [busy, setBusy] = useState("")
 
   const applySettings = (s: SiteSettings) => {
@@ -100,12 +105,18 @@ export default function SiteIntegrationSettingsPage() {
 
   const loadEvents = () => getSiteEventLog().then(setEvents).catch(() => {})
 
+  const applyStages = (r: { stages: SiteStageTitle[]; case_codes: SitePublicCode[]; lead_codes: SitePublicCode[] }) => {
+    setStages(r.stages)
+    setCaseCodes(r.case_codes)
+    setLeadCodes(r.lead_codes)
+    setCodes(Object.fromEntries(r.stages.map((x) => [x.stage_id, { case_code: x.case_code, lead_code: x.lead_code }])))
+  }
+
   useEffect(() => {
     Promise.all([getSiteSettings(), getSiteStageTitles(), getSiteEventLog().catch(() => [])])
       .then(([s, st, ev]) => {
         applySettings(s)
-        setStages(st)
-        setTitles(Object.fromEntries(st.map((x) => [x.stage_id, x.public_title])))
+        applyStages(st)
         setEvents(ev)
       })
       .catch((e) => setError(errorText(e, "Не удалось загрузить настройки")))
@@ -139,6 +150,18 @@ export default function SiteIntegrationSettingsPage() {
   if (error || !settings) {
     return <p className="py-16 text-center text-sm text-destructive">{error || "Нет данных"}</p>
   }
+
+  const codeName = (list: SitePublicCode[], code: string) => list.find((c) => c.code === code)?.name || code
+  const caseOptions = (s: SiteStageTitle) => [
+    { value: "", label: `Авто: ${codeName(caseCodes, s.case_effective)}` },
+    ...caseCodes.map((c) => ({ value: c.code, label: c.name })),
+  ]
+  const leadOptions = [
+    { value: "", label: "Авто" },
+    ...leadCodes.map((c) => ({ value: c.code, label: c.name })),
+  ]
+  const setCode = (id: number, key: "case_code" | "lead_code", v: string) =>
+    setCodes((prev) => ({ ...prev, [id]: { ...(prev[id] || { case_code: "", lead_code: "" }), [key]: v } }))
 
   const funnelOptions = [
     { value: "", label: "Общий маршрут входящих" },
@@ -346,21 +369,34 @@ export default function SiteIntegrationSettingsPage() {
         <CardHeader>
           <CardTitle className="text-base">Этапы, которые видит клиент</CardTitle>
           <CardDescription>
-            Текст этапа сделки в личном кабинете. Пустое поле — клиент видит название этапа как есть.
+            В личном кабинете клиент видит короткий общий список этапов, а не этапы CRM. Здесь указано,
+            какому этапу визы (для сделок) и какому статусу заявки (для лидов) соответствует каждый этап
+            воронки. «Авто» — подбирается по названию этапа. Отказ и закрытие определяются сами.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {stagesByFunnel.map((g) => (
             <div key={g.funnel} className="space-y-2">
               <p className="text-sm font-medium">{g.funnel}</p>
+              <div className="hidden text-xs text-muted-foreground sm:flex sm:gap-3">
+                <span className="sm:w-48 sm:shrink-0">Этап CRM</span>
+                <span className="sm:w-60">Этап визы (сделка)</span>
+                <span>Статус заявки (лид)</span>
+              </div>
               {g.items.map((s) => (
                 <div key={s.stage_id} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                   <span className="text-sm text-muted-foreground sm:w-48 sm:shrink-0">{s.stage_name}</span>
-                  <Input
-                    value={titles[s.stage_id] ?? ""}
-                    onChange={(e) => setTitles((prev) => ({ ...prev, [s.stage_id]: e.target.value }))}
-                    placeholder={s.stage_name}
-                    maxLength={200}
+                  <CustomSelect
+                    value={codes[s.stage_id]?.case_code ?? ""}
+                    onChange={(v) => setCode(s.stage_id, "case_code", v)}
+                    options={caseOptions(s)}
+                    className="w-full sm:w-60"
+                  />
+                  <CustomSelect
+                    value={codes[s.stage_id]?.lead_code ?? ""}
+                    onChange={(v) => setCode(s.stage_id, "lead_code", v)}
+                    options={leadOptions}
+                    className="w-full sm:w-56"
                   />
                 </div>
               ))}
@@ -371,16 +407,17 @@ export default function SiteIntegrationSettingsPage() {
             disabled={busy !== ""}
             onClick={() => run("titles", async () => {
               const changed = stages
-                .filter((s) => (titles[s.stage_id] ?? "") !== s.public_title)
-                .map((s) => ({ stage_id: s.stage_id, public_title: titles[s.stage_id] ?? "" }))
-              const st = await saveSiteStageTitles(changed)
-              setStages(st)
-              setTitles(Object.fromEntries(st.map((x) => [x.stage_id, x.public_title])))
-              toast.success("Тексты этапов сохранены")
+                .filter((s) => {
+                  const c = codes[s.stage_id]
+                  return c && (c.case_code !== s.case_code || c.lead_code !== s.lead_code)
+                })
+                .map((s) => ({ stage_id: s.stage_id, ...codes[s.stage_id] }))
+              applyStages(await saveSiteStageTitles(changed))
+              toast.success("Этапы сохранены")
             })}
           >
             {busy === "titles" && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-            Сохранить тексты
+            Сохранить этапы
           </Button>
         </CardContent>
       </Card>
