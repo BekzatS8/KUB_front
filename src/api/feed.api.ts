@@ -21,23 +21,11 @@ export async function rejectFeedEvent(id: string, reason?: string): Promise<Feed
   return res.data
 }
 
-// ─── Журнал событий (замечания 11.12.2026) ────────────────────────────────────
-
-export type ActivityGroup = '' | 'document' | 'client' | 'deal' | 'employee' | 'user'
-
-export interface ActivityEvent {
-  id: number
-  kind: string
-  entity_type: Exclude<ActivityGroup, ''>
-  entity_id?: number
-  title: string
-  details: Record<string, any>
-  actor_id?: number
-  actor_name?: string
-  created_at: string
-}
-
-export async function listActivity(params: { group?: ActivityGroup; q?: string; page?: number; size?: number }): Promise<{ data: ActivityEvent[]; total: number }> {
-  const res = await api.get('/api/v1/activity', { params })
+// Единый список Ленты: заявки и события одним списком (замечания 14.12.2026).
+export async function listFeedAll(params: {
+  page?: number; size?: number; q?: string; category?: string; source?: string
+  status?: string; date_from?: string; date_to?: string
+}): Promise<{ data: any[]; total: number; page: number; size: number; pending: number; can_see_events: boolean }> {
+  const res = await api.get('/api/v1/feed/all', { params })
   return res.data
 }

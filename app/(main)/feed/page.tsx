@@ -32,12 +32,11 @@ import {
   XCircle,
   RefreshCw,
   FileText,
-  Users,
-  Handshake,
-  UserCheck,
   Eye,
-  TrendingUp,
-  Building2,
+  Search,
+  X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react"
 import { getRoleCode } from "@/lib/auth"
 import { getMe } from "@/src/api/auth.api"
@@ -45,11 +44,11 @@ import * as FeedAPI from "@/src/api/feed.api"
 import * as UserRequestsAPI from "@/src/api/user-requests.api"
 import type { UserApprovalRequest } from "@/src/api/user-requests.api"
 import type { FeedEvent, FeedEventType } from "@/src/models/feed.model"
-import { ActivityLog } from "@/components/feed/activity-log"
-
-// Заявки грузим страницами: раньше бралось только 50 последних, и при
-// потоке правок клиентов документы и прочее в «Одобренных» не помещались.
-const FEED_PAGE_SIZE = 100
+import { KIND_LABELS, detailsLine, entityLink } from "@/components/feed/feed-helpers"
+import { listDocumentTypes } from "@/src/api/documents.api"
+import { Input } from "@/components/ui/input"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import Link from "next/link"
 import { Toaster } from "@/components/ui/sonner"
 
 const EVENT_TYPE_LABELS: Record<FeedEventType, string> = {
@@ -134,75 +133,90 @@ function formatPayloadPreview(type: FeedEventType, payload: Record<string, any>)
   }
 }
 
-// ─── Category definitions ─────────────────────────────────────────────────────
+// ─── Единый список Ленты (замечания 14.12.2026) ───────────────────────────────
 
-type CategoryId = "leads" | "deals" | "clients" | "documents" | "users"
-
-const CATEGORY_META: Record<CategoryId, {
-  label: string
-  icon: React.ReactNode
-  headerBg: string
-  iconBg: string
-  iconColor: string
-}> = {
-  leads: {
-    label: "Лиды",
-    icon: <TrendingUp className="h-4 w-4" />,
-    headerBg: "bg-blue-50 border-blue-100",
-    iconBg: "bg-blue-100",
-    iconColor: "text-blue-700",
-  },
-  deals: {
-    label: "Сделки",
-    icon: <Handshake className="h-4 w-4" />,
-    headerBg: "bg-purple-50 border-purple-100",
-    iconBg: "bg-purple-100",
-    iconColor: "text-purple-700",
-  },
-  clients: {
-    label: "Клиенты",
-    icon: <Building2 className="h-4 w-4" />,
-    headerBg: "bg-teal-50 border-teal-100",
-    iconBg: "bg-teal-100",
-    iconColor: "text-teal-700",
-  },
-  documents: {
-    label: "Документы",
-    icon: <FileText className="h-4 w-4" />,
-    headerBg: "bg-indigo-50 border-indigo-100",
-    iconBg: "bg-indigo-100",
-    iconColor: "text-indigo-700",
-  },
-  users: {
-    label: "Управление пользователями",
-    icon: <UserCheck className="h-4 w-4" />,
-    headerBg: "bg-orange-50 border-orange-100",
-    iconBg: "bg-orange-100",
-    iconColor: "text-orange-700",
-  },
+type FeedRow = {
+  key: string
+  source: "request" | "user_request" | "event"
+  id: number
+  category: string
+  kind: string
+  status: string
+  title: string
+  actor_name: string
+  reviewer_name?: string
+  entity_id?: number
+  details: Record<string, any>
+  raw?: any
+  created_at: string
 }
 
-// ─── Status icon helper ───────────────────────────────────────────────────────
+const PAGE_SIZE = 30
 
-function statusIconBg(status: string) {
-  if (status === "pending") return "bg-yellow-100 text-yellow-700"
-  if (status === "approved") return "bg-green-100 text-green-700"
-  return "bg-red-100 text-red-700"
+const CATEGORY_LABELS: Record<string, string> = {
+  document: "Документы",
+  client: "Клиенты",
+  deal: "Сделки",
+  lead: "Лиды",
+  employee: "Сотрудники",
+  user: "Пользователи",
+  drive: "Хранилище",
+}
+
+const CATEGORY_CLASS: Record<string, string> = {
+  document: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  client: "bg-teal-50 text-teal-700 border-teal-200",
+  deal: "bg-purple-50 text-purple-700 border-purple-200",
+  lead: "bg-blue-50 text-blue-700 border-blue-200",
+  employee: "bg-amber-50 text-amber-700 border-amber-200",
+  user: "bg-orange-50 text-orange-700 border-orange-200",
+  drive: "bg-slate-50 text-slate-700 border-slate-200",
+}
+
+function rowAction(r: FeedRow): string {
+  if (r.source === "request") return EVENT_TYPE_LABELS[r.kind as FeedEventType] || r.kind
+  if (r.source === "user_request") return USER_ACTION_LABELS[r.raw?.action] || "Заявка по пользователю"
+  return KIND_LABELS[r.kind] || r.kind
+}
+
+function rowLink(r: FeedRow): string | null {
+  if (r.source === "event") return entityLink(r)
+  if (r.source === "request" && r.category === "client" && r.entity_id && !r.kind.includes("delete"))
+    return `/clients/${r.entity_id}`
+  return null
+}
+
+function pageWindow(page: number, pages: number): (number | "…")[] {
+  const set = new Set([1, pages, page - 1, page, page + 1].filter((p) => p >= 1 && p <= pages))
+  const list = Array.from(set).sort((a, b) => a - b)
+  const out: (number | "…")[] = []
+  list.forEach((p, i) => {
+    if (i > 0 && p - (list[i - 1] as number) > 1) out.push("…")
+    out.push(p)
+  })
+  return out
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function FeedPage() {
   const [user, setUser] = useState<any>(null)
-  const [events, setEvents] = useState<FeedEvent[]>([])
-  const [feedLoading, setFeedLoading] = useState(true)
-  const [feedPage, setFeedPage] = useState(1)
-  const [feedHasMore, setFeedHasMore] = useState(false)
-  const [feedLoadingMore, setFeedLoadingMore] = useState(false)
-  // Вкладки Ленты: заявки на одобрение и журнал событий (замечания 11.12.2026).
-  const [view, setView] = useState<"requests" | "journal">("requests")
-  // По умолчанию открываем ленту на «Ожидает» — что требует действия (обратная связь 09.09.2026).
-  const [statusFilter, setStatusFilter] = useState("pending")
+  const [rows, setRows] = useState<FeedRow[]>([])
+  const [total, setTotal] = useState(0)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [canSeeEvents, setCanSeeEvents] = useState(false)
+  const [page, setPage] = useState(1)
+  const [isLoading, setIsLoading] = useState(true)
+
+  // Фильтры
+  const [query, setQuery] = useState("")
+  const [search, setSearch] = useState("")
+  const [category, setCategory] = useState("")
+  const [source, setSource] = useState("")
+  const [statusFilter, setStatusFilter] = useState("")
+  const [dateFrom, setDateFrom] = useState("")
+  const [dateTo, setDateTo] = useState("")
+  const [docTitles, setDocTitles] = useState<Record<string, string>>({})
 
   const [selectedEvent, setSelectedEvent] = useState<FeedEvent | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -218,8 +232,6 @@ export default function FeedPage() {
   const [isBulkRejectOpen, setIsBulkRejectOpen] = useState(false)
   const [bulkRejectReason, setBulkRejectReason] = useState("")
 
-  const [userRequests, setUserRequests] = useState<UserApprovalRequest[]>([])
-  const [userRequestsLoading, setUserRequestsLoading] = useState(false)
   const [selectedUserRequest, setSelectedUserRequest] = useState<UserApprovalRequest | null>(null)
   const [isUserRequestDetailOpen, setIsUserRequestDetailOpen] = useState(false)
   const [isUserRejectDialogOpen, setIsUserRejectDialogOpen] = useState(false)
@@ -228,62 +240,66 @@ export default function FeedPage() {
 
   const roleCode = getRoleCode(user)
   const isAdmin = roleCode === "system_admin"
-  const isHROrLegal = roleCode === "hr" || roleCode === "legal"
   // Одобряют/отклоняют заявки ленты админ И руководство (бэкенд тоже это требует,
   // обратная связь 09.09.2026). Остальные видят лишь свои заявки без кнопок.
   const isElevated = isAdmin || roleCode === "management"
 
-  // ── Fetch feed events ────────────────────────────────────────────────────────
-  const fetchEvents = useCallback(async (page = 1) => {
-    page === 1 ? setFeedLoading(true) : setFeedLoadingMore(true)
-    try {
-      const params: any = { page, size: FEED_PAGE_SIZE }
-      if (statusFilter !== "all") params.status = statusFilter
-      const res = await FeedAPI.listFeedEvents(params)
-      const list: FeedEvent[] = Array.isArray(res) ? res : res?.items || []
-      setEvents((prev) => (page === 1 ? list : [...prev, ...list.filter((e) => !prev.some((p) => p.id === e.id))]))
-      setFeedPage(page)
-      setFeedHasMore(list.length >= FEED_PAGE_SIZE)
-    } catch (err: any) {
-      if (!err?.response?.status || err.response.status === 404) {
-        setEvents([])
-      } else {
-        toast.error("Ошибка загрузки событий")
-      }
-    } finally {
-      setFeedLoading(false)
-      setFeedLoadingMore(false)
-    }
-  }, [statusFilter])
-
-  // ── Fetch user approval requests ─────────────────────────────────────────────
-  const fetchUserRequests = useCallback(async (currentUser: any) => {
-    const rc = getRoleCode(currentUser)
-    if (rc !== "system_admin" && rc !== "hr" && rc !== "legal" && rc !== "management") return
-    setUserRequestsLoading(true)
-    try {
-      const res = rc === "system_admin"
-        ? await UserRequestsAPI.listUserRequests({ status: "all", size: 100 })
-        : await UserRequestsAPI.listMyUserRequests({ size: 100 })
-      setUserRequests(res?.data || [])
-    } catch {
-      setUserRequests([])
-    } finally {
-      setUserRequestsLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
     getMe().then(setUser).catch(() => {})
+    listDocumentTypes()
+      .then((list) => {
+        const map: Record<string, string> = {}
+        for (const t of list || []) if (t.doc_type && t.title_ru) map[t.doc_type] = t.title_ru
+        setDocTitles(map)
+      })
+      .catch(() => {})
   }, [])
 
+  // Поиск — с задержкой, чтобы не дёргать сервер на каждую букву.
   useEffect(() => {
-    fetchEvents()
-  }, [fetchEvents])
+    const t = setTimeout(() => setSearch(query.trim()), 350)
+    return () => clearTimeout(t)
+  }, [query])
 
-  useEffect(() => {
-    if (user) fetchUserRequests(user)
-  }, [user, fetchUserRequests])
+  const fetchPage = useCallback(async (p: number) => {
+    setIsLoading(true)
+    try {
+      const res = await FeedAPI.listFeedAll({
+        page: p, size: PAGE_SIZE,
+        q: search || undefined,
+        category: category || undefined,
+        source: source || undefined,
+        status: statusFilter || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+      })
+      setRows((res.data || []) as FeedRow[])
+      setTotal(res.total || 0)
+      setPendingCount(res.pending || 0)
+      setCanSeeEvents(!!res.can_see_events)
+      setPage(p)
+      setSelectedFeedIds(new Set())
+      setSelectedUserIds(new Set())
+    } catch (err: any) {
+      toast.error(errorText(err))
+    } finally {
+      setIsLoading(false)
+    }
+  }, [search, category, source, statusFilter, dateFrom, dateTo])
+
+  // Любой фильтр — с первой страницы.
+  useEffect(() => { fetchPage(1) }, [fetchPage])
+
+  const reload = () => fetchPage(page)
+
+  const resetFilters = () => {
+    setQuery(""); setSearch(""); setCategory(""); setSource(""); setStatusFilter(""); setDateFrom(""); setDateTo("")
+  }
+  const hasFilters = !!(search || category || source || statusFilter || dateFrom || dateTo)
+
+  // Заявки текущей страницы в формате окон подробностей.
+  const events: FeedEvent[] = rows.filter((r) => r.source === "request").map((r) => r.raw as FeedEvent)
+  const userRequests: UserApprovalRequest[] = rows.filter((r) => r.source === "user_request").map((r) => r.raw as UserApprovalRequest)
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
   const handleApprove = async (event: FeedEvent) => {
@@ -291,7 +307,7 @@ export default function FeedPage() {
     try {
       await FeedAPI.approveFeedEvent(event.id)
       toast.success("Запрос одобрен и выполнен")
-      fetchEvents()
+      reload()
       setIsDetailOpen(false)
     } catch (err: any) {
       toast.error(err?.message || "Ошибка при одобрении")
@@ -312,7 +328,7 @@ export default function FeedPage() {
     try {
       await FeedAPI.rejectFeedEvent(eventToReject.id, rejectReason || undefined)
       toast.success("Запрос отклонён")
-      fetchEvents()
+      reload()
       setIsDetailOpen(false)
     } catch (err: any) {
       toast.error(err?.message || "Ошибка при отклонении")
@@ -328,7 +344,7 @@ export default function FeedPage() {
     try {
       await UserRequestsAPI.approveUserRequest(req.id)
       toast.success("Заявка одобрена и выполнена")
-      fetchUserRequests(user)
+      reload()
       setIsUserRequestDetailOpen(false)
     } catch (err: any) {
       toast.error(err?.message || "Ошибка при одобрении")
@@ -343,7 +359,7 @@ export default function FeedPage() {
     try {
       await UserRequestsAPI.rejectUserRequest(userRequestToReject.id, userRejectReason || undefined)
       toast.success("Заявка отклонена")
-      fetchUserRequests(user)
+      reload()
       setIsUserRequestDetailOpen(false)
     } catch (err: any) {
       toast.error(err?.message || "Ошибка при отклонении")
@@ -355,9 +371,9 @@ export default function FeedPage() {
     }
   }
 
-  // ── Массовый выбор и действия (#3) ─────────────────────────────────────────────
+  // ── Массовый выбор и действия (#3) — в пределах текущей страницы ─────────────
   const pendingFeedIds = events.filter((e) => e.status === "pending").map((e) => e.id)
-  const pendingUserIds = userRequests.filter((r) => r.status === "pending").map((r) => r.id)
+  const pendingUserIds = isAdmin ? userRequests.filter((r) => r.status === "pending").map((r) => r.id) : []
   const totalSelected = selectedFeedIds.size + selectedUserIds.size
   const totalPending = pendingFeedIds.length + pendingUserIds.length
   const allSelected = totalPending > 0 && totalSelected === totalPending
@@ -407,8 +423,7 @@ export default function FeedPage() {
         toast.success(`Одобрено: ${ok}`)
       }
       clearSelection()
-      fetchEvents()
-      if (user) fetchUserRequests(user)
+      reload()
     } finally {
       setBulkProcessing(false)
     }
@@ -436,137 +451,135 @@ export default function FeedPage() {
       clearSelection()
       setIsBulkRejectOpen(false)
       setBulkRejectReason("")
-      fetchEvents()
-      if (user) fetchUserRequests(user)
+      reload()
     } finally {
       setBulkProcessing(false)
     }
   }
 
-  // ── Derived data ──────────────────────────────────────────────────────────────
-  const leadEvents = events.filter((e) => e.type.includes("lead"))
-  const dealEvents = events.filter((e) => e.type.includes("deal"))
-  const clientEvents = events.filter((e) => e.type.includes("client"))
-  const documentEvents = events.filter((e) => e.type.includes("document"))
+  const openDetails = (r: FeedRow) => {
+    if (r.source === "request") { setSelectedEvent(r.raw as FeedEvent); setIsDetailOpen(true) }
+    else if (r.source === "user_request") { setSelectedUserRequest(r.raw as UserApprovalRequest); setIsUserRequestDetailOpen(true) }
+  }
 
-  // Apply statusFilter client-side to user requests (API returns all)
-  const filteredUserRequests = statusFilter === "all"
-    ? userRequests
-    : userRequests.filter((r) => r.status === statusFilter)
+  const rowTitle = (r: FeedRow): string => {
+    if (r.source === "request") return formatPayloadPreview(r.kind as FeedEventType, r.raw?.payload || {})
+    if (r.source === "event" && r.category === "document" && docTitles[r.title]) return docTitles[r.title]
+    return r.title
+  }
 
-  const allPending =
-    events.filter((e) => e.status === "pending").length +
-    userRequests.filter((r) => r.status === "pending").length
+  const rowDetails = (r: FeedRow): string[] => {
+    if (r.source === "event") return detailsLine(r, docTitles)
+    const parts: string[] = []
+    if (r.source === "request" && r.category === "document" && r.raw?.payload?.doc_type)
+      parts.push(docTitles[r.raw.payload.doc_type] || r.raw.payload.doc_type)
+    if (r.raw?.reject_reason) parts.push(`Причина отказа: ${r.raw.reject_reason}`)
+    return parts
+  }
 
-  const isLoading = feedLoading || userRequestsLoading
-
-  // Categories shown only when they have items
-  type CategoryEntry = { id: CategoryId; items: FeedEvent[] | UserApprovalRequest[]; kind: "feed" | "user" }
-  const activeCategories: CategoryEntry[] = [
-    ...(leadEvents.length ? [{ id: "leads" as CategoryId, items: leadEvents, kind: "feed" as const }] : []),
-    ...(dealEvents.length ? [{ id: "deals" as CategoryId, items: dealEvents, kind: "feed" as const }] : []),
-    ...(clientEvents.length ? [{ id: "clients" as CategoryId, items: clientEvents, kind: "feed" as const }] : []),
-    ...(documentEvents.length ? [{ id: "documents" as CategoryId, items: documentEvents, kind: "feed" as const }] : []),
-    ...((isAdmin || isHROrLegal || roleCode === "management") && filteredUserRequests.length
-      ? [{ id: "users" as CategoryId, items: filteredUserRequests, kind: "user" as const }]
-      : []),
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const categoryOptions = [
+    { value: "", label: "Все категории" },
+    ...Object.entries(CATEGORY_LABELS)
+      .filter(([k]) => canSeeEvents || k !== "employee")
+      .map(([value, label]) => ({ value, label })),
   ]
-
-  const hasContent = activeCategories.length > 0
+  const statusOptions = [
+    { value: "", label: "Все статусы" },
+    { value: "pending", label: "Ожидают подтверждения" },
+    { value: "approved", label: "Одобренные" },
+    { value: "rejected", label: "Отклонённые" },
+    ...(canSeeEvents ? [{ value: "done", label: "Выполненные действия" }] : []),
+  ]
 
   // ── Render ────────────────────────────────────────────────────────────────────
   return (
     <>
-      <div className="space-y-6 m-6">
+      <div className="space-y-4 m-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold text-slate-900">Лента событий</h1>
             <p className="text-slate-500 text-sm mt-0.5">
-              {!isElevated
-                ? "Ваши запросы на подтверждение"
-                : view === "journal"
-                  ? "Что произошло в CRM: документы, клиенты, сделки, сотрудники, пользователи"
-                  : "Запросы от сотрудников на создание, изменение и удаление записей"}
+              {canSeeEvents
+                ? "Всё, что происходит в CRM: заявки на одобрение, документы, клиенты, сделки, сотрудники, пользователи"
+                : "Ваши запросы на подтверждение"}
             </p>
           </div>
-          {view === "requests" && <div className="flex items-center gap-2">
-            {allPending > 0 && (
-              <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-200 text-sm px-3 py-1">
-                {allPending} ожидает
-              </Badge>
+          <div className="flex items-center gap-2">
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => { setStatusFilter("pending"); setSource("") }}
+                className="rounded-full border border-yellow-200 bg-yellow-100 px-3 py-1 text-sm font-medium text-yellow-800 hover:bg-yellow-200"
+              >
+                {pendingCount} ожидает подтверждения
+              </button>
             )}
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => { fetchEvents(); if (user) fetchUserRequests(user) }}
-              disabled={isLoading}
-            >
+            <Button variant="outline" size="icon" onClick={reload} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
             </Button>
-          </div>}
-        </div>
-
-        {isElevated && (
-          <div className="inline-flex rounded-lg border bg-slate-50 p-1">
-            {([
-              ["requests", "Заявки на одобрение"],
-              ["journal", "Журнал событий"],
-            ] as const).map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setView(v)}
-                className={`flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-                  view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {label}
-                {v === "requests" && allPending > 0 && (
-                  <span className="rounded-full bg-yellow-100 px-1.5 text-xs text-yellow-800">{allPending}</span>
-                )}
-              </button>
-            ))}
           </div>
-        )}
-
-        {view === "journal" && isElevated ? (
-          <ActivityLog />
-        ) : (<>
-        {/* Status filter */}
-        <div className="w-52">
-          <CustomSelect
-            value={statusFilter}
-            onChange={setStatusFilter}
-            placeholder="Фильтр по статусу"
-            options={[
-              { value: "all", label: "Все заявки" },
-              { value: "pending", label: "Ожидают подтверждения" },
-              { value: "approved", label: "Одобренные" },
-              { value: "rejected", label: "Отклонённые" },
-            ]}
-          />
         </div>
 
-        {/* Массовые действия (#3): выбрать несколько/все ожидающие и одобрить
+        {/* Фильтры */}
+        <div className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Поиск: клиент, сотрудник, документ, автор…"
+              className="pl-8 h-9"
+            />
+          </div>
+          <div className="w-44">
+            <CustomSelect value={category} onChange={setCategory} placeholder="Категория" options={categoryOptions} />
+          </div>
+          {canSeeEvents && (
+            <div className="w-48">
+              <CustomSelect
+                value={source}
+                onChange={setSource}
+                placeholder="Тип"
+                options={[
+                  { value: "", label: "Заявки и события" },
+                  { value: "request", label: "Только заявки" },
+                  { value: "event", label: "Только события" },
+                ]}
+              />
+            </div>
+          )}
+          <div className="w-52">
+            <CustomSelect value={statusFilter} onChange={setStatusFilter} placeholder="Статус" options={statusOptions} />
+          </div>
+          <div className="flex items-center gap-1.5 text-sm text-slate-500">
+            <span>с</span>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-9 w-[150px]" />
+            <span>по</span>
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-9 w-[150px]" />
+          </div>
+          {hasFilters && (
+            <Button variant="ghost" size="sm" className="h-9 text-slate-500" onClick={resetFilters}>
+              <X className="h-4 w-4 mr-1" /> Сбросить
+            </Button>
+          )}
+        </div>
+
+        {/* Массовые действия (#3): выбрать ожидающие на странице и одобрить
             или отклонить одной кнопкой. */}
         {isElevated && totalPending > 0 && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-slate-50 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-slate-50 px-4 py-2">
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <Checkbox checked={allSelected} onCheckedChange={toggleSelectAll} />
               <span className="text-sm text-slate-600">
-                {allSelected ? "Снять выделение" : "Выбрать все ожидающие"} ({totalPending})
+                {allSelected ? "Снять выделение" : "Выбрать все ожидающие на странице"} ({totalPending})
               </span>
             </label>
             {totalSelected > 0 && (
               <div className="flex items-center gap-2 sm:ml-auto">
                 <span className="text-sm font-medium text-slate-700">Выбрано: {totalSelected}</span>
-                <Button
-                  size="sm"
-                  className="bg-green-600 hover:bg-green-700"
-                  disabled={bulkProcessing}
-                  onClick={handleBulkApprove}
-                >
+                <Button size="sm" className="bg-green-600 hover:bg-green-700" disabled={bulkProcessing} onClick={handleBulkApprove}>
                   Одобрить
                 </Button>
                 <Button
@@ -583,111 +596,168 @@ export default function FeedPage() {
           </div>
         )}
 
-        {/* Content */}
-        {isLoading ? (
-          <div className="space-y-4">
-            {[...Array(3)].map((_, i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="h-8 w-40 rounded-lg" />
-                <Skeleton className="h-20 w-full rounded-xl" />
-                <Skeleton className="h-20 w-full rounded-xl" />
-              </div>
-            ))}
-          </div>
-        ) : !hasContent ? (
-          <Card className="border-dashed">
-            <CardContent className="py-16 text-center">
-              <FileText className="h-12 w-12 text-slate-200 mx-auto mb-4" />
-              <p className="text-slate-500 text-base font-medium">Нет заявок</p>
-              <p className="text-slate-400 text-sm mt-1">
-                {statusFilter === "pending"
-                  ? "Нет запросов, ожидающих подтверждения"
-                  : "По выбранному фильтру заявок не найдено"}
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-8">
-            {activeCategories.map(({ id, items, kind }) => {
-              const meta = CATEGORY_META[id]
-              return (
-                <section key={id}>
-                  {/* Category header */}
-                  <div className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border mb-3 ${meta.headerBg}`}>
-                    <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${meta.iconBg} ${meta.iconColor}`}>
-                      {meta.icon}
-                    </div>
-                    <span className={`font-semibold text-sm ${meta.iconColor}`}>{meta.label}</span>
-                    <Badge className={`ml-auto text-xs ${meta.iconBg} ${meta.iconColor} border-0`}>
-                      {items.length}
-                    </Badge>
-                  </div>
+        {/* Список */}
+        <Card>
+          <CardContent className="p-0">
+            <Table className="min-w-[980px]">
+              <TableHeader>
+                <TableRow>
+                  {isElevated && <TableHead className="w-8" />}
+                  <TableHead className="w-[120px]">Когда</TableHead>
+                  <TableHead className="w-[130px]">Категория</TableHead>
+                  <TableHead>Что сделано</TableHead>
+                  <TableHead className="w-[200px]">Кто</TableHead>
+                  <TableHead className="w-[150px] text-right" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && !rows.length ? (
+                  [...Array(8)].map((_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={isElevated ? 6 : 5}><Skeleton className="h-8 w-full" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : !rows.length ? (
+                  <TableRow>
+                    <TableCell colSpan={isElevated ? 6 : 5} className="py-14 text-center">
+                      <FileText className="h-10 w-10 text-slate-200 mx-auto mb-3" />
+                      <p className="text-slate-500 font-medium">Ничего не найдено</p>
+                      <p className="text-slate-400 text-sm mt-1">
+                        {hasFilters ? "Попробуйте изменить фильтры или поиск" : "Событий пока нет"}
+                      </p>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rows.map((r) => {
+                    const href = rowLink(r)
+                    const title = rowTitle(r)
+                    const lines = rowDetails(r)
+                    const isRequest = r.source !== "event"
+                    const canAct = r.status === "pending" && (r.source === "request" ? isElevated : r.source === "user_request" && isAdmin)
+                    const d = new Date(r.created_at)
+                    return (
+                      <TableRow key={r.key} className={`${isLoading ? "opacity-60" : ""} ${r.status === "pending" ? "bg-yellow-50/60" : ""}`}>
+                        {isElevated && (
+                          <TableCell className="align-top">
+                            {canAct && (
+                              r.source === "request" ? (
+                                <Checkbox checked={selectedFeedIds.has(r.raw.id)} onCheckedChange={() => toggleFeedSelected(r.raw.id)} />
+                              ) : (
+                                <Checkbox checked={selectedUserIds.has(r.raw.id)} onCheckedChange={() => toggleUserSelected(r.raw.id)} />
+                              )
+                            )}
+                          </TableCell>
+                        )}
+                        <TableCell className="align-top whitespace-nowrap text-xs text-slate-600">
+                          <div className="font-medium text-slate-800">{d.toLocaleDateString("ru-RU")}</div>
+                          <div>{d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</div>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <span className={`inline-block rounded-md border px-2 py-0.5 text-xs font-medium ${CATEGORY_CLASS[r.category] || CATEGORY_CLASS.drive}`}>
+                            {CATEGORY_LABELS[r.category] || r.category}
+                          </span>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-sm font-semibold text-slate-900">{rowAction(r)}</span>
+                            {isRequest && (
+                              <Badge className={`text-[11px] px-1.5 py-0 ${STATUS_BADGE_CLASS[r.status]}`}>
+                                {r.status === "pending" ? "Заявка ожидает" : STATUS_LABELS[r.status]}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-sm">
+                            {href ? (
+                              <Link href={href} className="text-blue-700 hover:underline">{title || "—"}</Link>
+                            ) : (
+                              <span className="text-slate-700">{title || "—"}</span>
+                            )}
+                          </div>
+                          {lines.length > 0 && <p className="mt-0.5 text-xs text-slate-500">{lines.join(" · ")}</p>}
+                        </TableCell>
+                        <TableCell className="align-top text-xs text-slate-600">
+                          <div className="text-slate-800">
+                            {r.actor_name || (r.kind === "document_signed" ? "Клиент / сотрудник" : "Система")}
+                          </div>
+                          {isRequest && r.reviewer_name && r.status !== "pending" && (
+                            <div>{r.status === "approved" ? "Одобрил" : "Отклонил"}: {r.reviewer_name}</div>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top text-right">
+                          {isRequest && (
+                            <div className="flex justify-end gap-1">
+                              {canAct && (
+                                <>
+                                  <Button
+                                    size="icon" variant="ghost" title="Одобрить"
+                                    className="h-8 w-8 text-green-600 hover:bg-green-50"
+                                    disabled={isProcessing}
+                                    onClick={() => r.source === "request" ? handleApprove(r.raw) : handleApproveUserRequest(r.raw)}
+                                  >
+                                    <CheckCircle className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon" variant="ghost" title="Отклонить"
+                                    className="h-8 w-8 text-red-600 hover:bg-red-50"
+                                    disabled={isProcessing}
+                                    onClick={() => {
+                                      if (r.source === "request") openRejectDialog(r.raw)
+                                      else { setUserRequestToReject(r.raw); setUserRejectReason(""); setIsUserRejectDialogOpen(true) }
+                                    }}
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                              <Button size="sm" variant="outline" className="h-8" onClick={() => openDetails(r)}>
+                                <Eye className="h-3.5 w-3.5 mr-1" /> Детали
+                              </Button>
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
 
-                  {/* Items */}
-                  <div className="space-y-2">
-                    {kind === "feed"
-                      ? (items as FeedEvent[]).map((event) => (
-                          <div key={event.id} className="flex items-start gap-2">
-                            {isElevated && event.status === "pending" && (
-                              <div className="pt-4">
-                                <Checkbox
-                                  checked={selectedFeedIds.has(event.id)}
-                                  onCheckedChange={() => toggleFeedSelected(event.id)}
-                                />
-                              </div>
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <FeedEventCard
-                                event={event}
-                                isElevated={isElevated}
-                                isProcessing={isProcessing}
-                                onDetail={() => { setSelectedEvent(event); setIsDetailOpen(true) }}
-                                onApprove={() => handleApprove(event)}
-                                onReject={() => openRejectDialog(event)}
-                              />
-                            </div>
-                          </div>
-                        ))
-                      : (items as UserApprovalRequest[]).map((req) => (
-                          <div key={req.id} className="flex items-start gap-2">
-                            {isAdmin && req.status === "pending" && (
-                              <div className="pt-4">
-                                <Checkbox
-                                  checked={selectedUserIds.has(req.id)}
-                                  onCheckedChange={() => toggleUserSelected(req.id)}
-                                />
-                              </div>
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <UserRequestCard
-                                req={req}
-                                isAdmin={isAdmin}
-                                isProcessing={isProcessing}
-                                onDetail={() => { setSelectedUserRequest(req); setIsUserRequestDetailOpen(true) }}
-                                onApprove={() => handleApproveUserRequest(req)}
-                                onReject={() => {
-                                  setUserRequestToReject(req)
-                                  setUserRejectReason("")
-                                  setIsUserRejectDialogOpen(true)
-                                }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                  </div>
-                </section>
-              )
-            })}
-            {feedHasMore && (
-              <div className="flex justify-center">
-                <Button variant="outline" disabled={feedLoadingMore} onClick={() => fetchEvents(feedPage + 1)}>
-                  {feedLoadingMore ? "Загрузка…" : "Показать ещё"}
+        {/* Страницы */}
+        {total > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-slate-600">
+            <span>
+              Показано {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} из {total}
+            </span>
+            {pages > 1 && (
+              <div className="flex items-center gap-1">
+                <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1 || isLoading} onClick={() => fetchPage(page - 1)}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                {pageWindow(page, pages).map((p, i) =>
+                  p === "…" ? (
+                    <span key={`gap-${i}`} className="px-1 text-slate-400">…</span>
+                  ) : (
+                    <Button
+                      key={p}
+                      variant={p === page ? "default" : "outline"}
+                      size="sm"
+                      className="h-8 min-w-8 px-2"
+                      disabled={isLoading}
+                      onClick={() => fetchPage(p)}
+                    >
+                      {p}
+                    </Button>
+                  )
+                )}
+                <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= pages || isLoading} onClick={() => fetchPage(page + 1)}>
+                  <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
             )}
           </div>
         )}
-        </>)}
       </div>
 
       {/* ── Feed event detail dialog ─────────────────────────────────────────── */}
@@ -993,157 +1063,5 @@ export default function FeedPage() {
 
       <Toaster />
     </>
-  )
-}
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function FeedEventCard({
-  event,
-  isElevated,
-  isProcessing,
-  onDetail,
-  onApprove,
-  onReject,
-}: {
-  event: FeedEvent
-  isElevated: boolean
-  isProcessing: boolean
-  onDetail: () => void
-  onApprove: () => void
-  onReject: () => void
-}) {
-  return (
-    <Card className={`transition-shadow hover:shadow-sm ${event.status === "pending" ? "border-yellow-200" : ""}`}>
-      <CardContent className="p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${statusIconBg(event.status)}`}>
-            <FileText className="h-4 w-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-0.5">
-              <span className="font-semibold text-slate-900 text-sm">{EVENT_TYPE_LABELS[event.type]}</span>
-              <Badge className={`text-xs ${STATUS_BADGE_CLASS[event.status]}`}>
-                {STATUS_LABELS[event.status]}
-              </Badge>
-              {event.resource_id && (
-                <Badge variant="outline" className="text-xs">ID: {event.resource_id}</Badge>
-              )}
-            </div>
-            <p className="text-slate-700 text-sm font-medium truncate">
-              {formatPayloadPreview(event.type, event.payload)}
-            </p>
-            <div className="flex flex-wrap items-center gap-3 mt-0.5 text-xs text-slate-500">
-              <span>От: {event.requestor_name || `#${event.requestor_id}`}</span>
-              <span>{new Date(event.created_at).toLocaleString("ru-RU")}</span>
-              {event.admin_name && event.status !== "pending" && (
-                <span>{event.status === "approved" ? "Одобрил" : "Отклонил"}: {event.admin_name}</span>
-              )}
-              {event.reject_reason && (
-                <span className="text-red-500">Причина: {event.reject_reason}</span>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button variant="outline" size="sm" onClick={onDetail}>
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
-              Детали
-            </Button>
-            {isElevated && event.status === "pending" && (
-              <>
-                <Button
-                  size="sm"
-                  className="bg-green-600 hover:bg-green-700 text-white"
-                  onClick={onApprove}
-                  disabled={isProcessing}
-                >
-                  <CheckCircle className="h-3.5 w-3.5 mr-1.5" />
-                  Одобрить
-                </Button>
-                <Button size="sm" variant="destructive" onClick={onReject} disabled={isProcessing}>
-                  <XCircle className="h-3.5 w-3.5 mr-1.5" />
-                  Отклонить
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function UserRequestCard({
-  req,
-  isAdmin,
-  isProcessing,
-  onDetail,
-  onApprove,
-  onReject,
-}: {
-  req: UserApprovalRequest
-  isAdmin: boolean
-  isProcessing: boolean
-  onDetail: () => void
-  onApprove: () => void
-  onReject: () => void
-}) {
-  return (
-    <Card className={`transition-shadow hover:shadow-sm ${req.status === "pending" ? "border-yellow-200" : ""}`}>
-      <CardContent className="p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${statusIconBg(req.status)}`}>
-            <UserCheck className="h-4 w-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-0.5">
-              <span className="font-semibold text-slate-900 text-sm">
-                {USER_ACTION_LABELS[req.action] || req.action}
-              </span>
-              <Badge className={`text-xs ${STATUS_BADGE_CLASS[req.status]}`}>
-                {STATUS_LABELS[req.status]}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-              {isAdmin && req.requester_name && <span>От: {req.requester_name}</span>}
-              {req.target_user_name && <span>Пользователь: {req.target_user_name}</span>}
-              {(req.request_data as any)?.email && (
-                <span>Email: {(req.request_data as any).email}</span>
-              )}
-              <span>{new Date(req.created_at).toLocaleString("ru-RU")}</span>
-              {req.reviewer_name && req.status !== "pending" && (
-                <span>{req.status === "approved" ? "Одобрил" : "Отклонил"}: {req.reviewer_name}</span>
-              )}
-              {req.reject_reason && (
-                <span className="text-red-500">Причина: {req.reject_reason}</span>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button variant="outline" size="sm" onClick={onDetail}>
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
-              Детали
-            </Button>
-            {isAdmin && req.status === "pending" && (
-              <>
-                <Button
-                  size="sm"
-                  className="bg-green-600 hover:bg-green-700 text-white"
-                  onClick={onApprove}
-                  disabled={isProcessing}
-                >
-                  <CheckCircle className="h-3.5 w-3.5 mr-1.5" />
-                  Одобрить
-                </Button>
-                <Button size="sm" variant="destructive" onClick={onReject} disabled={isProcessing}>
-                  <XCircle className="h-3.5 w-3.5 mr-1.5" />
-                  Отклонить
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
   )
 }
