@@ -45,6 +45,11 @@ import * as FeedAPI from "@/src/api/feed.api"
 import * as UserRequestsAPI from "@/src/api/user-requests.api"
 import type { UserApprovalRequest } from "@/src/api/user-requests.api"
 import type { FeedEvent, FeedEventType } from "@/src/models/feed.model"
+import { ActivityLog } from "@/components/feed/activity-log"
+
+// Заявки грузим страницами: раньше бралось только 50 последних, и при
+// потоке правок клиентов документы и прочее в «Одобренных» не помещались.
+const FEED_PAGE_SIZE = 100
 import { Toaster } from "@/components/ui/sonner"
 
 const EVENT_TYPE_LABELS: Record<FeedEventType, string> = {
@@ -191,6 +196,11 @@ export default function FeedPage() {
   const [user, setUser] = useState<any>(null)
   const [events, setEvents] = useState<FeedEvent[]>([])
   const [feedLoading, setFeedLoading] = useState(true)
+  const [feedPage, setFeedPage] = useState(1)
+  const [feedHasMore, setFeedHasMore] = useState(false)
+  const [feedLoadingMore, setFeedLoadingMore] = useState(false)
+  // Вкладки Ленты: заявки на одобрение и журнал событий (замечания 11.12.2026).
+  const [view, setView] = useState<"requests" | "journal">("requests")
   // По умолчанию открываем ленту на «Ожидает» — что требует действия (обратная связь 09.09.2026).
   const [statusFilter, setStatusFilter] = useState("pending")
 
@@ -224,13 +234,16 @@ export default function FeedPage() {
   const isElevated = isAdmin || roleCode === "management"
 
   // ── Fetch feed events ────────────────────────────────────────────────────────
-  const fetchEvents = useCallback(async () => {
-    setFeedLoading(true)
+  const fetchEvents = useCallback(async (page = 1) => {
+    page === 1 ? setFeedLoading(true) : setFeedLoadingMore(true)
     try {
-      const params: any = { page: 1, size: 50 }
+      const params: any = { page, size: FEED_PAGE_SIZE }
       if (statusFilter !== "all") params.status = statusFilter
       const res = await FeedAPI.listFeedEvents(params)
-      setEvents(Array.isArray(res) ? res : res?.items || [])
+      const list: FeedEvent[] = Array.isArray(res) ? res : res?.items || []
+      setEvents((prev) => (page === 1 ? list : [...prev, ...list.filter((e) => !prev.some((p) => p.id === e.id))]))
+      setFeedPage(page)
+      setFeedHasMore(list.length >= FEED_PAGE_SIZE)
     } catch (err: any) {
       if (!err?.response?.status || err.response.status === 404) {
         setEvents([])
@@ -239,6 +252,7 @@ export default function FeedPage() {
       }
     } finally {
       setFeedLoading(false)
+      setFeedLoadingMore(false)
     }
   }, [statusFilter])
 
@@ -469,12 +483,14 @@ export default function FeedPage() {
           <div>
             <h1 className="text-3xl font-bold text-slate-900">Лента событий</h1>
             <p className="text-slate-500 text-sm mt-0.5">
-              {isElevated
-                ? "Запросы от сотрудников на создание и редактирование записей"
-                : "Ваши запросы на подтверждение"}
+              {!isElevated
+                ? "Ваши запросы на подтверждение"
+                : view === "journal"
+                  ? "Что произошло в CRM: документы, клиенты, сделки, сотрудники, пользователи"
+                  : "Запросы от сотрудников на создание, изменение и удаление записей"}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          {view === "requests" && <div className="flex items-center gap-2">
             {allPending > 0 && (
               <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-200 text-sm px-3 py-1">
                 {allPending} ожидает
@@ -488,9 +504,35 @@ export default function FeedPage() {
             >
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
             </Button>
-          </div>
+          </div>}
         </div>
 
+        {isElevated && (
+          <div className="inline-flex rounded-lg border bg-slate-50 p-1">
+            {([
+              ["requests", "Заявки на одобрение"],
+              ["journal", "Журнал событий"],
+            ] as const).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                className={`flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
+                  view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {label}
+                {v === "requests" && allPending > 0 && (
+                  <span className="rounded-full bg-yellow-100 px-1.5 text-xs text-yellow-800">{allPending}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {view === "journal" && isElevated ? (
+          <ActivityLog />
+        ) : (<>
         {/* Status filter */}
         <div className="w-52">
           <CustomSelect
@@ -636,8 +678,16 @@ export default function FeedPage() {
                 </section>
               )
             })}
+            {feedHasMore && (
+              <div className="flex justify-center">
+                <Button variant="outline" disabled={feedLoadingMore} onClick={() => fetchEvents(feedPage + 1)}>
+                  {feedLoadingMore ? "Загрузка…" : "Показать ещё"}
+                </Button>
+              </div>
+            )}
           </div>
         )}
+        </>)}
       </div>
 
       {/* ── Feed event detail dialog ─────────────────────────────────────────── */}
