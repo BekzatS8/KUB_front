@@ -273,6 +273,33 @@ function getFieldLabel(key: string): string {
         TERMINATION_DATE: "Дата расторжения",
         ADDENDUM_NUMBER: "Номер доп. соглашения",
         ADDENDUM_DATE: "Дата доп. соглашения",
+        // поля бланков 14.12.2026
+        PAUSE_DAYS: "Срок паузы, календарных дней",
+        PAUSE_START_DATE_TEXT: "Пауза с",
+        PAUSE_END_DATE_TEXT: "Пауза по",
+        COURSE_LANGUAGE: "Язык обучения",
+        COURSE_NAME: "Курс / уровень",
+        COURSE_HOURS: "Продолжительность, академических часов",
+        COURSE_MONTHS: "Продолжительность, месяцев",
+        COURSE_GROUP_SIZE: "Человек в группе, до",
+        COURSE_NOTICE_HOURS: "Предупредить о переносе занятия за, часов",
+        TRANSFER_AMOUNT_NUM: "Сумма переноса на новый договор, ₸",
+        DESTINATION_PLACE: "Консульство / визовый центр / страна",
+        APPOINTMENT_DATE_TEXT: "Дата записи",
+        CANCEL_OTHER_TEXT: "Иная причина отмены",
+        PAYER_FULL_NAME: "ФИО плательщика",
+        PAYER_IIN: "ИИН плательщика",
+        PAYER_ID_NUMBER: "Номер удостоверения плательщика",
+        PAYER_ID_ISSUED_BY: "Кем выдано удостоверение",
+        PAYER_ADDRESS: "Адрес плательщика",
+        PAYER_PHONE: "Телефон плательщика",
+        PAYMENT_AMOUNT_NUM: "Сумма оплаты, ₸",
+        LENDER_FULL_NAME: "От кого получены деньги (ФИО)",
+        LENDER_IIN: "ИИН того, кто дал деньги",
+        CASH_AMOUNT_NUM: "Сумма наличными, ₸",
+        RETURN_DATE_TEXT: "Вернуть не позднее (дата)",
+        RETURN_HOUR: "Вернуть до, часов",
+        RETURN_MINUTE: "Вернуть до, минут",
     }
     return labels[key] || key
 }
@@ -288,6 +315,10 @@ function isDateField(key: string): boolean {
         "HANDOVER_DATE",
         "TERMINATION_DATE",
         "ADDENDUM_DATE",
+        "PAUSE_START_DATE_TEXT",
+        "PAUSE_END_DATE_TEXT",
+        "APPOINTMENT_DATE_TEXT",
+        "RETURN_DATE_TEXT",
     ]
     return dateFields.includes(key)
 }

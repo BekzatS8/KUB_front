@@ -36,7 +36,14 @@ const PLACEHOLDERS: [string, string][] = [
   ["{{ID_ISSUED_BY}}", "кем выдано удостоверение"],
   ["{{DOC_DATE}}", "дата документа (дд.мм.гггг)"],
   ["{{DOC_DATE_TEXT}}", "дата документа текстом («09» ноября 2026 г.)"],
+  ["{{FULL_NAME_SHORT}}", "Фамилия И.О."],
+  ["{{SALARY_WORDS_KZ}}", "заработная плата прописью на казахском"],
+  ["{{DOC_DATE_DAY}} {{DOC_DATE_MONTH_TEXT}} {{DOC_DATE_YEAR}}", "дата документа по частям: 09 / ноября / 2026 (месяц на казахском — {{DOC_DATE_MONTH_TEXT_KZ}})"],
+  ["{{HIRE_DATE_DAY}} {{HIRE_DATE_MONTH_TEXT}} {{HIRE_DATE_YEAR}}", "дата приёма по частям (на казахском — {{HIRE_DATE_MONTH_TEXT_KZ}})"],
+  ["{{FIRE_DATE_DAY}} {{FIRE_DATE_MONTH_TEXT}} {{FIRE_DATE_YEAR}}", "дата увольнения по частям (на казахском — {{FIRE_DATE_MONTH_TEXT_KZ}})"],
+  ["{{LABOR_CONTRACT_NUMBER}}", "номер трудового договора — в карточке нет, печатается чертой"],
 ];
+// Пустое поле печатается чертой — его дописывают от руки.
 
 export function HRTemplatesPanel({ embedded = false }: { embedded?: boolean }) {
   const { toast } = useToast();
