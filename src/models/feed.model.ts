@@ -16,6 +16,8 @@ export type FeedEventType =
   // Сотрудник удалил в хранилище (уже в корзине): одобрить — оставить,
   // отклонить — восстановить.
   | 'drive_delete'
+  // Анкета клиента с сайта kubvisa.kz: одобрить — завести клиента в CRM.
+  | 'pending_site_client'
 
 export type FeedEventStatus = 'pending' | 'approved' | 'rejected'
 

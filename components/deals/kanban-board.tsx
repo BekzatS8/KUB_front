@@ -39,7 +39,7 @@ import type {
 const boardCache = new Map<string, FunnelBoard>();
 
 function boardCacheKey(funnelId: number, params: FunnelBoardParams): string {
-  return [funnelId, params.owner || "", params.ownerId || "", params.branchId || "", (params.q || "").trim().toLowerCase(), params.source || ""].join("|");
+  return [funnelId, params.owner || "", params.ownerId || "", params.branchId || "", (params.q || "").trim().toLowerCase(), params.source || "", params.perStage || ""].join("|");
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -302,15 +302,20 @@ function DealCard({
   );
 }
 
+// Сколько карточек на этап грузить сразу и сколько добавлять по «Показать ещё».
+// Без ограничения доски с тысячами лидов тормозили при открытии (15.12.2026).
+const PER_STAGE_STEP = 50;
+
 interface ColumnProps extends DealActions {
   column: FunnelBoardColumn;
+  onShowMore?: () => void;
   onDealClick?: (deal: FunnelBoardDeal) => void;
   canMove: boolean;
   stages?: FunnelStage[];
   onMoveToStage?: (deal: FunnelBoardDeal, stageId: number) => void;
 }
 
-function Column({ column, onDealClick, canMove, stages, onMoveToStage, ...actions }: ColumnProps) {
+function Column({ column, onDealClick, canMove, stages, onMoveToStage, onShowMore, ...actions }: ColumnProps) {
   const stage = column.stage;
   const droppableId = stage ? `stage-${stage.id}` : "stage-none";
   const { setNodeRef, isOver } = useDroppable({
@@ -372,6 +377,15 @@ function Column({ column, onDealClick, canMove, stages, onMoveToStage, ...action
             />
           ))
         )}
+        {onShowMore && column.deals.length < column.count && (
+          <button
+            type="button"
+            onClick={onShowMore}
+            className="rounded-md border border-dashed bg-white py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+          >
+            Показать ещё ({column.count - column.deals.length})
+          </button>
+        )}
       </div>
     </div>
   );
@@ -404,7 +418,8 @@ export function KanbanBoard({
   source,
   ...actions
 }: KanbanBoardProps) {
-  const boardParams: FunnelBoardParams = { owner, ownerId, branchId, q: query, source };
+  const [perStage, setPerStage] = useState(PER_STAGE_STEP);
+  const boardParams: FunnelBoardParams = { owner, ownerId, branchId, q: query, source, perStage };
   const cacheKey = boardCacheKey(funnelId, boardParams);
   // Держим актуальные параметры в ref: фоновые обновления (WebSocket, поллинг,
   // возврат фокуса) стартуют из колбэков, созданных на старом рендере.
@@ -457,7 +472,9 @@ export function KanbanBoard({
   );
 
   const loadBoard = async () => {
-    setIsLoading(true);
+    // Доска уже на экране (например, «Показать ещё») — грузим без скелетона,
+    // чтобы колонки не мигали и не сбивалась прокрутка.
+    if (!board) setIsLoading(true);
     try {
       const data = await FunnelStagesAPI.getFunnelBoard(funnelId, boardParamsRef.current);
       setBoard(data);
@@ -646,12 +663,14 @@ export function KanbanBoard({
     const optimisticDeal: FunnelBoardDeal = { ...deal, stage_id: targetStageId, status: optimisticStatus };
     const newColumns = board.columns.map((col) => {
       if (col === sourceColumn) {
+        // Колонка может быть показана не целиком (per_stage) — счётчик и сумму
+        // правим на одну карточку, а не пересчитываем по видимым.
         const deals = col.deals.filter((d) => !matchCard(d, kind, id));
-        return { ...col, deals, count: deals.length, total_amount: deals.reduce((s, d) => s + Number(d.amount || 0), 0) };
+        return { ...col, deals, count: Math.max(0, col.count - 1), total_amount: col.total_amount - Number(deal.amount || 0) };
       }
       if (col === targetColumn) {
-        const deals = [...col.deals, optimisticDeal];
-        return { ...col, deals, count: deals.length, total_amount: deals.reduce((s, d) => s + Number(d.amount || 0), 0) };
+        const deals = [optimisticDeal, ...col.deals];
+        return { ...col, deals, count: col.count + 1, total_amount: col.total_amount + Number(deal.amount || 0) };
       }
       return col;
     });
@@ -730,6 +749,7 @@ export function KanbanBoard({
             onMoveToStage={(deal, stageId) =>
               moveCardToStage(deal.kind === "lead" ? "lead" : "deal", deal.id, stageId)
             }
+            onShowMore={() => setPerStage((n) => n + PER_STAGE_STEP * 2)}
             {...actions}
           />
         ))}

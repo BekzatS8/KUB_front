@@ -67,6 +67,7 @@ const EVENT_TYPE_LABELS: Record<FeedEventType, string> = {
   pending_send_document: "Отправка документа на подпись",
   pending_review_document: "Документ на проверку",
   drive_delete: "Удаление в хранилище",
+  pending_site_client: "Анкета клиента с сайта",
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -123,6 +124,10 @@ function formatPayloadPreview(type: FeedEventType, payload: Record<string, any>)
     case "pending_edit_document":
     case "pending_delete_document":
       return payload.title || (payload.doc_type ? `Тип: ${payload.doc_type}` : "Документ")
+    case "pending_site_client": {
+      const name = payload.name || [payload.last_name, payload.first_name, payload.middle_name].filter(Boolean).join(" ")
+      return `${name || "Без имени"}${payload.phone ? `, ${payload.phone}` : ""} — одобрить, чтобы завести клиента в CRM`
+    }
     case "drive_delete": {
       const names: string[] = (payload.items || []).map((i: any) => i.name).filter(Boolean)
       const what = names.length > 3 ? `${names.slice(0, 3).join(", ")} и ещё ${names.length - 3}` : names.join(", ")
@@ -473,6 +478,8 @@ export default function FeedPage() {
     const parts: string[] = []
     if (r.source === "request" && r.category === "document" && r.raw?.payload?.doc_type)
       parts.push(docTitles[r.raw.payload.doc_type] || r.raw.payload.doc_type)
+    if (r.source === "request" && r.kind === "pending_site_client" && r.raw?.payload?.lead_id)
+      parts.push(`Лид №${r.raw.payload.lead_id}`)
     if (r.raw?.reject_reason) parts.push(`Причина отказа: ${r.raw.reject_reason}`)
     return parts
   }
@@ -798,6 +805,32 @@ export default function FeedPage() {
                   </div>
                 )}
               </div>
+              {selectedEvent.type === "pending_site_client" ? (
+                <div>
+                  <p className="text-sm font-semibold text-slate-700 mb-2">Анкета клиента</p>
+                  <p className="text-xs text-slate-500 mb-2">
+                    Одобрить — клиент появится в разделе «Клиенты» с этими данными (если карточка с таким ИИН, телефоном или почтой уже есть — она дополнится анкетой).
+                    {selectedEvent.payload?.lead_id ? ` Лид №${selectedEvent.payload.lead_id} уже создан.` : ""}
+                  </p>
+                  <div className="rounded-lg border divide-y text-sm">
+                    {[
+                      ["ФИО", selectedEvent.payload?.name],
+                      ["Телефон", selectedEvent.payload?.phone],
+                      ["Почта", selectedEvent.payload?.email],
+                      ...((selectedEvent.payload?.fields || []) as { label: string; value: string }[])
+                        .filter((f) => f.label !== "Отчество")
+                        .map((f) => [f.label, f.value]),
+                    ]
+                      .filter(([, v]) => v)
+                      .map(([label, value]) => (
+                        <div key={String(label)} className="grid grid-cols-[180px_1fr] gap-3 px-3 py-1.5">
+                          <span className="text-slate-500">{label}</span>
+                          <span className="text-slate-900 whitespace-pre-wrap break-words">{String(value)}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : (
               <div>
                 <p className="text-sm font-semibold text-slate-700 mb-2">Данные запроса</p>
                 <div className="bg-slate-50 rounded-lg p-3 text-xs font-mono overflow-auto max-h-64">
@@ -813,6 +846,7 @@ export default function FeedPage() {
                   })}
                 </div>
               </div>
+              )}
               {isElevated && selectedEvent.status === "pending" && (
                 <div className="flex gap-2 pt-2 border-t">
                   <Button

@@ -87,6 +87,7 @@ import * as FeedAPI from "@/src/api/feed.api";
 import * as FunnelsAPI from "@/src/api/funnels.api";
 import { getMyPermissions } from "@/src/api/permissions.api";
 import { KanbanBoard } from "@/components/deals/kanban-board";
+import { LazyMount } from "@/components/ui/lazy-mount";
 import { AssignLeadDialog } from "@/components/leads/assign-lead-dialog";
 import { RejectedLeads } from "@/components/leads/rejected-leads";
 import { take_lead } from "@/src/api/leads.api";
@@ -1641,7 +1642,7 @@ export default function DealsPage() {
       {/* Kanban view: все доступные воронки вертикальным списком (ТЗ п.1.3) */}
       {viewMode === "kanban" && canViewFunnels && (
         funnels.length > 0 ? (
-          funnels.map((funnel) => (
+          funnels.map((funnel, funnelIndex) => (
             <Card key={funnel.id} className="mb-6">
               <CardHeader>
                 <CardTitle>{funnel.name}</CardTitle>
@@ -1650,6 +1651,7 @@ export default function DealsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
+                <LazyMount eager={funnelIndex === 0}>
                 <KanbanBoard
                   funnelId={funnel.id}
                   canMove={canWrite}
@@ -1689,6 +1691,7 @@ export default function DealsPage() {
                     setIsDeleteDialogOpen(true);
                   }}
                 />
+                </LazyMount>
               </CardContent>
             </Card>
           ))

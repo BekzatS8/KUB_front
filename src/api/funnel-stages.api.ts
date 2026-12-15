@@ -54,6 +54,8 @@ export interface FunnelBoardParams {
   q?: string
   // source — канал лида: binotel (звонки), whatsapp, telegram, instagram
   source?: string
+  // perStage — сколько последних карточек на этап (счётчик колонки — по всем)
+  perStage?: number
 }
 
 export async function getFunnelBoard(
@@ -66,6 +68,7 @@ export async function getFunnelBoard(
   if (params.branchId) query.branch_id = params.branchId
   if (params.q && params.q.trim()) query.q = params.q.trim()
   if (params.source) query.source = params.source
+  if (params.perStage) query.per_stage = params.perStage
   const res = await api.get(`/funnels/${funnelId}/board`, { params: query })
   return res.data
 }
