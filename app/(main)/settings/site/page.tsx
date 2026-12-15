@@ -91,6 +91,8 @@ export default function SiteIntegrationSettingsPage() {
   const [newKey, setNewKey] = useState("")
   const [newSecret, setNewSecret] = useState("")
   const [webhookURL, setWebhookURL] = useState("")
+  const [anketaURL, setAnketaURL] = useState("")
+  const [anketaKey, setAnketaKey] = useState("")
   const [branchIDs, setBranchIDs] = useState<number[]>([])
   const [funnels, setFunnels] = useState<Record<string, number>>({})
   const [codes, setCodes] = useState<Record<number, { case_code: string; lead_code: string }>>({})
@@ -99,6 +101,7 @@ export default function SiteIntegrationSettingsPage() {
   const applySettings = (s: SiteSettings) => {
     setSettings(s)
     setWebhookURL(s.webhook_url || "")
+    setAnketaURL(s.anketa_api_url || "")
     setBranchIDs(s.branch_ids || [])
     setFunnels(s.funnels || {})
   }
@@ -232,6 +235,64 @@ export default function SiteIntegrationSettingsPage() {
                 Отключить доступ
               </Button>
             )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Анкета по ссылке */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="h-4 w-4" /> Анкета по ссылке</CardTitle>
+          <CardDescription>
+            Кнопка «Ссылка на анкету» на странице «Клиенты» и в карточке клиента: CRM просит у сайта личную ссылку на анкету.
+            Ключ выдаёт сайт; после сохранения он не показывается.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {settings.has_anketa_key
+              ? <><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Ключ сохранён</>
+              : <><XCircle className="h-4 w-4 text-muted-foreground" /> Ключа нет — ссылки на анкету не создаются</>}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="anketa-key">{settings.has_anketa_key ? "Новый ключ от сайта" : "Ключ от сайта"}</Label>
+            <div className="flex gap-2">
+              <Input
+                id="anketa-key"
+                type="password"
+                autoComplete="off"
+                value={anketaKey}
+                onChange={(e) => setAnketaKey(e.target.value)}
+                placeholder="Вставьте ключ, который прислал сайт"
+              />
+              <Button
+                variant="outline"
+                disabled={busy !== "" || !anketaKey.trim()}
+                onClick={() => run("anketa-key", async () => {
+                  applySettings(await saveSiteSettings({ anketa_key: anketaKey.trim() }))
+                  setAnketaKey("")
+                  toast.success("Ключ сохранён")
+                })}
+              >
+                Сохранить
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="anketa-url">Адрес анкет на сайте</Label>
+            <div className="flex gap-2">
+              <Input id="anketa-url" value={anketaURL} onChange={(e) => setAnketaURL(e.target.value)} />
+              <Button
+                variant="outline"
+                disabled={busy !== "" || anketaURL.trim() === (settings.anketa_api_url || "")}
+                onClick={() => run("anketa-url", async () => {
+                  applySettings(await saveSiteSettings({ anketa_api_url: anketaURL.trim() }))
+                  toast.success("Адрес сохранён")
+                })}
+              >
+                Сохранить
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

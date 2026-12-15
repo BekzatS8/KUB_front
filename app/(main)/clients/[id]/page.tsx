@@ -8,8 +8,9 @@ import {
   Edit, MoreHorizontal, Eye, Send,
   Download, RefreshCw, Upload, AlertCircle, History, RotateCcw, Camera, X,
   Search, PlayCircle, TrendingUp, PhoneCall, ShieldCheck, XCircle,
-  MessageCircle, Instagram, StickyNote, Save, Plus, Trash2, Globe,
+  MessageCircle, Instagram, StickyNote, Save, Plus, Trash2, Globe, Link2,
 } from "lucide-react"
+import { AnketaLinkDialog } from "@/components/site/anketa-link-dialog"
 import { Textarea } from "@/components/ui/textarea"
 
 import { Button } from "@/components/ui/button"
@@ -1561,6 +1562,8 @@ export default function ClientProfilePage() {
   }
 
   // Edit redirect
+  const [anketaOpen, setAnketaOpen] = useState(false)
+
   const handleEdit = () => {
     router.push(`/clients?edit=${clientId}`)
   }
@@ -1750,6 +1753,16 @@ export default function ClientProfilePage() {
                 <Button variant="outline" size="sm" className="w-full" onClick={handleEdit}>
                   <Edit className="w-4 h-4 mr-2" /> Редактировать
                 </Button>
+                <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setAnketaOpen(true)}>
+                  <Link2 className="w-4 h-4 mr-2" /> Ссылка на анкету
+                </Button>
+                <AnketaLinkDialog
+                  open={anketaOpen}
+                  onOpenChange={setAnketaOpen}
+                  clientId={Number(client.id)}
+                  clientName={clientName}
+                  clientPhone={client.primary_phone || client.phone || undefined}
+                />
               </>
             )}
           </Card>

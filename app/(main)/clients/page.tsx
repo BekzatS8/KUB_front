@@ -70,7 +70,9 @@ import {
   ArchiveRestore,
   ArrowUp,
   ArrowDown,
+  Link2,
 } from "lucide-react";
+import { AnketaLinkDialog } from "@/components/site/anketa-link-dialog";
 import { getCurrentUser, setCurrentUser, hasPermission, getRoleCode } from "@/lib/auth";
 import { ArchiveFilter, ArchiveFilterValue } from "@/components/ui/archive-filter";
 import { CollapsibleFilter } from "@/components/ui/collapsible-filter";
@@ -404,6 +406,7 @@ const EMPTY_CLIENT: Models.CreateClientRequest = {
 
 export default function ClientsPage() {
   const [searchTerm, setSearchTerm] = useState("");
+  const [anketaOpen, setAnketaOpen] = useState(false);
   const [clientTypeFilter, setClientTypeFilter] = useState("");
   const [hasDealsFilter, setHasDealsFilter] = useState("");
   const [dealStatusGroupFilter, setDealStatusGroupFilter] = useState("all");
@@ -1531,6 +1534,7 @@ export default function ClientsPage() {
 
   return (
     <div className="flex flex-col gap-6 w-full p-6">
+      <AnketaLinkDialog open={anketaOpen} onOpenChange={setAnketaOpen} />
       {error && (
         <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700">
           {error}
@@ -1574,6 +1578,10 @@ export default function ClientsPage() {
                 />
               </div>
             )}
+            <Button variant="outline" onClick={() => setAnketaOpen(true)}>
+              <Link2 className="h-4 w-4 mr-2" />
+              Ссылка на анкету
+            </Button>
             {canCreate && (
               <Button onClick={handleCreateClick} className="gradient-primary hover:opacity-90">
                 <Plus className="h-4 w-4 mr-2" />

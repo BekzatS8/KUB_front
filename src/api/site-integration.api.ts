@@ -51,6 +51,9 @@ export interface SiteSettings {
   branches: SiteBranchOption[]
   available_funnels: { id: number; name: string }[]
   api_base_url: string
+  // Анкета по ссылке из CRM: адрес API анкет на сайте и есть ли ключ
+  anketa_api_url: string
+  has_anketa_key: boolean
 }
 
 // Этап воронки и то, как его видит клиент: код этапа визы (сделки) и код
@@ -164,6 +167,8 @@ export async function saveSiteSettings(body: {
   webhook_url?: string
   branch_ids?: number[]
   funnels?: Record<string, number>
+  anketa_api_url?: string
+  anketa_key?: string
 }): Promise<SiteSettings> {
   const res = await api.put('/integrations/site/settings', body)
   return res.data
@@ -207,4 +212,38 @@ export async function saveSiteStageTitles(
 export async function getSiteEventLog(): Promise<SiteEventLogItem[]> {
   const res = await api.get('/integrations/site/events')
   return res.data?.data ?? []
+}
+
+// Ссылка на анкету клиента на сайте (15.12.2026). CRM просит её у сайта;
+// с client_id сайт вернёт уже выданную незаполненную анкету этой карточки.
+export interface SiteAnketaLink {
+  id: string
+  url: string
+  status: 'new' | 'opened' | 'filling' | 'submitted'
+  contact_id: number | null
+  created_at: string
+  opened_at: string | null
+  submitted_at: string | null
+  lead_id: number | null
+  reused: boolean
+}
+
+export const SITE_ANKETA_STATUS_LABELS: Record<SiteAnketaLink['status'], string> = {
+  new: 'Клиент ещё не открывал',
+  opened: 'Открыл, но не заполнял',
+  filling: 'Заполняет',
+  submitted: 'Отправлена',
+}
+
+export async function createSiteAnketaLink(body: {
+  client_id?: number
+  phone?: string
+  last_name?: string
+  first_name?: string
+  branch_id?: number
+  country?: string
+  comment?: string
+}): Promise<SiteAnketaLink> {
+  const res = await api.post('/site-anketa/links', body)
+  return res.data
 }
