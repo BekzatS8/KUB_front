@@ -123,6 +123,16 @@ const BOARD_SOURCES = [
   { value: "website", label: "Сайт" },
 ];
 
+// Права на воронки и список воронок с прошлого открытия страницы. Без этого
+// страница стартовала в режиме «Сделки» и переключалась на «Лиды» только после
+// ответа сервера — было видно мелькание (замечание 16.12.2026).
+let funnelsViewCache: { canView: boolean; canViewDeals: boolean; funnels: Funnel[] } | null = null;
+
+function initialViewMode(): "kanban" | "table" | null {
+  if (!funnelsViewCache) return null;
+  return funnelsViewCache.canView && funnelsViewCache.funnels.length > 0 ? "kanban" : "table";
+}
+
 export default function DealsPage() {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -170,7 +180,8 @@ export default function DealsPage() {
 
   // Kanban view state
   // rejected — список отказников (лиды на этапе отказа уходят с доски сюда).
-  const [viewMode, setViewMode] = useState<"kanban" | "table" | "rejected">("table");
+  // null — ещё не знаем, есть ли у пользователя воронки (первое открытие).
+  const [viewMode, setViewMode] = useState<"kanban" | "table" | "rejected" | null>(initialViewMode);
   // Фильтры канбана (обратная связь заказчика 17.09.2026): по умолчанию менеджер
   // видит свои карточки и новые «ничьи» лиды; «Все лиды филиала» показывает всё,
   // что доступно по филиалу; отдельный выбор менеджера — «сортировка по
@@ -186,13 +197,13 @@ export default function DealsPage() {
   // Фильтр по каналу: Все / Звонки / WhatsApp / Telegram / Instagram
   // (замечание 02.12.2026). Звонки — лиды из телефонии (binotel).
   const [boardSource, setBoardSource] = useState("");
-  const [canViewFunnels, setCanViewFunnels] = useState(false);
+  const [canViewFunnels, setCanViewFunnels] = useState(() => funnelsViewCache?.canView ?? false);
   // Роли визового/партнёрского отдела видят канбан (funnels.view), но НЕ имеют
   // deals.view — список сделок им отдаёт 403. Держим флаг, чтобы не грузить
   // сделки и не показывать «Access forbidden» (обратная связь 10.07.2026).
-  const [canViewDeals, setCanViewDeals] = useState(true);
-  const [funnels, setFunnels] = useState<Funnel[]>([]);
-  const [selectedFunnelId, setSelectedFunnelId] = useState<number | null>(null);
+  const [canViewDeals, setCanViewDeals] = useState(() => funnelsViewCache?.canViewDeals ?? true);
+  const [funnels, setFunnels] = useState<Funnel[]>(() => funnelsViewCache?.funnels ?? []);
+  const [selectedFunnelId, setSelectedFunnelId] = useState<number | null>(() => funnelsViewCache?.funnels[0]?.id ?? null);
   const [kanbanRefreshKey, setKanbanRefreshKey] = useState(0);
 
   // Dialog states
@@ -272,22 +283,30 @@ export default function DealsPage() {
       try {
         const permissionData = await getMyPermissions();
         const canView = Boolean(permissionData?.scopes?.["funnels.view"]);
+        const canDeals = Boolean(permissionData?.scopes?.["deals.view"]);
         setCanViewFunnels(canView);
-        setCanViewDeals(Boolean(permissionData?.scopes?.["deals.view"]));
-        if (!canView) return;
+        setCanViewDeals(canDeals);
+        if (!canView) {
+          funnelsViewCache = { canView, canViewDeals: canDeals, funnels: [] };
+          setViewMode((prev) => prev ?? "table");
+          return;
+        }
 
         const funnelData = await FunnelsAPI.listFunnels();
         const activeFunnels = (funnelData || []).filter((f) => f.is_active);
-        setFunnels(activeFunnels.length ? activeFunnels : funnelData || []);
-
         const list = activeFunnels.length ? activeFunnels : funnelData || [];
+        setFunnels(list);
+        funnelsViewCache = { canView, canViewDeals: canDeals, funnels: list };
+
         if (list.length > 0) {
           setSelectedFunnelId((prev) => prev ?? list[0].id);
-          setViewMode("kanban");
         }
+        // Выбор пользователя (если уже переключил вид) не трогаем.
+        setViewMode((prev) => prev ?? (list.length > 0 ? "kanban" : "table"));
       } catch (err) {
         console.error("Error loading funnels for kanban view:", err);
         setCanViewFunnels(false);
+        setViewMode((prev) => prev ?? "table");
       }
     };
     loadFunnelsData();
@@ -690,18 +709,6 @@ export default function DealsPage() {
   useEffect(() => {
     updateURL();
   }, [statusFilter, statusGroupFilter, archiveFilter, amountMin, amountMax, currencyFilter, clientFilter, branchFilter, sortBy, sortOrder]);
-
-  // Debug state changes
-  useEffect(() => {
-    console.log('=== STATE DEBUG ===');
-    console.log('Clients:', clients);
-    console.log('Users:', users);
-    console.log('Leads:', leads);
-    console.log('Clients length:', clients.length);
-    console.log('Users length:', users.length);
-    console.log('Leads length:', leads.length);
-    console.log('=== STATE DEBUG END ===');
-  }, [clients, users, leads]);
 
   // Debounced search
   useEffect(() => {
@@ -1714,6 +1721,18 @@ export default function DealsPage() {
       />
 
       {viewMode === "rejected" && <RejectedLeads />}
+      {viewMode === null && (
+        <Card>
+          <CardContent className="space-y-3 p-6">
+            <div className="h-5 w-48 animate-pulse rounded bg-gray-100" />
+            <div className="flex gap-3">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-64 w-64 shrink-0 animate-pulse rounded-lg bg-gray-100" />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filters */}
       {viewMode === "table" && (
