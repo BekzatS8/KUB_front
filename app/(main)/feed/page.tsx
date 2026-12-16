@@ -186,6 +186,9 @@ function rowAction(r: FeedRow): string {
 
 function rowLink(r: FeedRow): string | null {
   if (r.source === "event") return entityLink(r)
+  // Анкета с сайта: карточки клиента ещё нет, в записи — номер лида.
+  if (r.source === "request" && r.kind === "pending_site_client")
+    return r.entity_id ? `/leads/${r.entity_id}` : null
   if (r.source === "request" && r.category === "client" && r.entity_id && !r.kind.includes("delete"))
     return `/clients/${r.entity_id}`
   return null
