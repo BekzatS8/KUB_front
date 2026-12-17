@@ -34,7 +34,7 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   // Отчёты сотрудников — как пункт меню (сопровождению — отчёты коллег по отделу).
   { prefix: "/reports/team", roles: ["system_admin", "admin", "management", "quality_control", "visa"] },
   // Обращения с сайта — право clients.view (нет у кадров).
-  { prefix: "/site-tickets", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
+  { prefix: "/site-tickets", roles: ["system_admin", "admin", "management"] },
   // Пользователи — админ (в «Настройках»), руководство и отдел кадров.
   { prefix: "/users", roles: ["system_admin", "admin", "management", "hr"] },
   // Настройки, филиалы и роли — только администратор.

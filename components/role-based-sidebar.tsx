@@ -130,8 +130,10 @@ const MENU: NavEntry[] = [
   },
   {
     // Обращения клиентов из личного кабинета сайта kubvisa.kz (07.12.2026).
+    // Только руководство и админ (17.12.2026).
     type: "item", title: "Обращения с сайта", href: "/site-tickets", icon: Globe,
     permission: "clients.view",
+    roles: ["admin", "management"],
   },
   {
     type: "item", title: "Документы", href: "/documents", icon: FileText,
@@ -412,8 +414,9 @@ export function RoleBasedSidebar({
 
   // Обращения с сайта, ждущие ответа: при входе, раз в 2 минуты и после
   // ответа в разделе «Обращения с сайта».
+  const canSiteTickets = ["admin", "management"].includes(roleCodeFromUser(user));
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !canSiteTickets) return;
     let cancelled = false;
     const refresh = () => {
       getSiteTicketsNewCount()
@@ -428,7 +431,7 @@ export function RoleBasedSidebar({
       window.clearInterval(timer);
       window.removeEventListener("kub:site-tickets-changed", refresh);
     };
-  }, [user]);
+  }, [user, canSiteTickets]);
 
   // Live-обновление бейджа «Задачи» от поллера уведомлений (ТЗ п.4.1)
   useEffect(() => {
