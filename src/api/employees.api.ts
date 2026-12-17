@@ -170,8 +170,14 @@ export async function issue_employee_documents(id: number, templateIds: number[]
   return res.data?.items || []
 }
 
-export async function send_employee_document(id: number, docId: number, channel: 'sms' | 'email'): Promise<EmployeeDocument> {
-  const res = await api.post(`/employees/${id}/documents/${docId}/send`, { channel })
+// phone/email — исправленные в окне отправки; сервер сохранит их в карточку.
+export async function send_employee_document(
+  id: number,
+  docId: number,
+  channel: 'sms' | 'email',
+  contact: { phone?: string; email?: string } = {},
+): Promise<EmployeeDocument> {
+  const res = await api.post(`/employees/${id}/documents/${docId}/send`, { channel, ...contact })
   return res.data
 }
 

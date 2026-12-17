@@ -58,6 +58,10 @@ export default function EmployeeCardPage() {
   const [issueOpen, setIssueOpen] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  // Окно отправки: способ и контакт (можно исправить, не открывая карточку).
+  const [sendChannel, setSendChannel] = useState<"sms" | "email">("sms");
+  const [sendPhone, setSendPhone] = useState("");
+  const [sendEmail, setSendEmail] = useState("");
   const [preview, setPreview] = useState<{ doc: EmployeeDocument; url: string } | null>(null);
   const [sendDoc, setSendDoc] = useState<EmployeeDocument | null>(null);
   // Фото крупно, с заменой и удалением (замечания 13.12.2026)
@@ -224,12 +228,31 @@ export default function EmployeeCardPage() {
     }
   };
 
+  useEffect(() => {
+    if (!sendDoc) return;
+    setSendPhone(emp?.phone || "");
+    setSendEmail(emp?.email || "");
+    setSendChannel(emp?.phone || !emp?.email ? "sms" : "email");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendDoc]);
+
   const send = async (channel: "sms" | "email") => {
     if (!sendDoc) return;
+    const phone = sendPhone.trim();
+    const email = sendEmail.trim();
+    if (channel === "sms" && !phone) {
+      toast({ title: "Укажите номер телефона", variant: "destructive" });
+      return;
+    }
+    if (channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast({ title: "Укажите корректный email", variant: "destructive" });
+      return;
+    }
     setBusy(true);
     try {
-      await send_employee_document(employeeId, sendDoc.id, channel);
-      toast({ title: "Отправлено на подписание", description: channel === "sms" ? `Ссылка и код — по SMS на ${emp?.phone}` : `Ссылка и код — на ${emp?.email}` });
+      await send_employee_document(employeeId, sendDoc.id, channel, channel === "sms" ? { phone } : { email });
+      toast({ title: "Отправлено на подписание", description: channel === "sms" ? `Ссылка и код — по SMS на ${phone}` : `Ссылка и код — на ${email}` });
+      await loadEmployee();
       setSendDoc(null);
       closePreview();
       await loadDocs();
@@ -504,15 +527,33 @@ export default function EmployeeCardPage() {
             <DialogTitle>Отправить на подписание</DialogTitle>
             <DialogDescription>Сотрудник получит ссылку на документ и подтвердит подпись кодом.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-2">
-            <Button variant="outline" className="h-auto justify-start gap-2 py-3" disabled={busy || !emp.phone} onClick={() => send("sms")}>
-              <MessageSquare className="h-4 w-4" />
-              <span className="text-left"><span className="block">По SMS</span><span className="block text-xs text-muted-foreground">{emp.phone || "телефон не указан"}</span></span>
-            </Button>
-            <Button variant="outline" className="h-auto justify-start gap-2 py-3" disabled={busy || !emp.email} onClick={() => send("email")}>
-              <Mail className="h-4 w-4" />
-              <span className="text-left"><span className="block">На email</span><span className="block text-xs text-muted-foreground">{emp.email || "email не указан в карточке"}</span></span>
-            </Button>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant={sendChannel === "sms" ? "default" : "outline"} className="gap-2" onClick={() => setSendChannel("sms")}>
+                <MessageSquare className="h-4 w-4" /> По SMS
+              </Button>
+              <Button variant={sendChannel === "email" ? "default" : "outline"} className="gap-2" onClick={() => setSendChannel("email")}>
+                <Mail className="h-4 w-4" /> На email
+              </Button>
+            </div>
+            {sendChannel === "sms" ? (
+              <div className="space-y-1">
+                <Label htmlFor="send-phone">Номер телефона</Label>
+                <Input id="send-phone" value={sendPhone} onChange={(e) => setSendPhone(e.target.value)} placeholder="+7 XXX XXX XX XX" />
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="send-email">Email</Label>
+                <Input id="send-email" type="email" value={sendEmail} onChange={(e) => setSendEmail(e.target.value)} placeholder="name@example.com" />
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">Если исправить номер или email, они сохранятся в карточке сотрудника.</p>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setSendDoc(null)}>Отмена</Button>
+              <Button disabled={busy} onClick={() => send(sendChannel)} className="gap-1.5">
+                <Send className="h-4 w-4" /> Отправить
+              </Button>
+            </DialogFooter>
           </div>
         </DialogContent>
       </Dialog>
