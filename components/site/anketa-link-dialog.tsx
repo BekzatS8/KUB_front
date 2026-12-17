@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/use-toast";
 import { Copy, Loader2, MessageCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -53,10 +53,14 @@ export function AnketaLinkDialog({
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<SiteAnketaLink | null>(null);
+  // Ошибку показываем в самом окне: на некоторых страницах всплывающие
+  // уведомления этого окна не видны (17.12.2026).
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setLink(null);
+    setError("");
     setLastName("");
     setFirstName("");
     setPhone("");
@@ -66,6 +70,7 @@ export function AnketaLinkDialog({
 
   const submit = async () => {
     setBusy(true);
+    setError("");
     try {
       const res = await createSiteAnketaLink({
         client_id: clientId,
@@ -77,7 +82,7 @@ export function AnketaLinkDialog({
       });
       setLink(res);
     } catch (e) {
-      toast.error(errorText(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -87,9 +92,9 @@ export function AnketaLinkDialog({
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link.url);
-      toast.success("Ссылка скопирована");
+      toast({ title: "Ссылка скопирована" });
     } catch {
-      toast.error("Не удалось скопировать — выделите ссылку вручную");
+      toast({ title: "Не удалось скопировать — выделите ссылку вручную", variant: "destructive" });
     }
   };
 
@@ -171,6 +176,11 @@ export function AnketaLinkDialog({
                 onChange={(e) => setComment(e.target.value)}
               />
             </div>
+            {error && (
+              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
                 Отмена
