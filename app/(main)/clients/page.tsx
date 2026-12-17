@@ -404,6 +404,21 @@ const EMPTY_CLIENT: Models.CreateClientRequest = {
   photo_35x45: "",
 };
 
+// Дата добавления клиента: «17.12.2026» и время под ней (замечание 17.12.2026).
+function formatAddedAt(iso?: string) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() < 2000) return "—";
+  return (
+    <>
+      {d.toLocaleDateString("ru-RU")}
+      <div className="text-xs text-slate-500">
+        {d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+      </div>
+    </>
+  );
+}
+
 export default function ClientsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [anketaOpen, setAnketaOpen] = useState(false);
@@ -1746,19 +1761,20 @@ export default function ClientsPage() {
                   <TableHead className="px-4">Телефон</TableHead>
                   <TableHead className="px-4">Филиал</TableHead>
                   <TableHead className="px-4">Ответственный</TableHead>
+                  <TableHead className="px-4 whitespace-nowrap">Добавлен</TableHead>
                   <TableHead className="px-2 text-right">Действия</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center">
+                    <TableCell colSpan={9} className="h-24 text-center">
                       <Spinner />
                     </TableCell>
                   </TableRow>
                 ) : (!clients || clients.length === 0) ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center">
+                    <TableCell colSpan={9} className="h-24 text-center">
                       Клиенты не найдены.
                     </TableCell>
                   </TableRow>
@@ -1803,6 +1819,7 @@ export default function ClientsPage() {
                         <TableCell className="px-4 align-top break-words">{client.phone || '-'}</TableCell>
                         <TableCell className="px-4 align-top break-words text-sm">{(client as any).branch_name || '—'}</TableCell>
                         <TableCell className="px-4 align-top break-words">{client.owner_name || '-'}</TableCell>
+                        <TableCell className="px-4 align-top whitespace-nowrap text-sm">{formatAddedAt((client as any).created_at)}</TableCell>
                         <TableCell className="px-2 align-top text-right">
                           <div className="flex flex-nowrap items-center justify-end gap-1">
                             <Button

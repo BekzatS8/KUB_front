@@ -126,7 +126,11 @@ function formatPayloadPreview(type: FeedEventType, payload: Record<string, any>)
       return payload.title || (payload.doc_type ? `Тип: ${payload.doc_type}` : "Документ")
     case "pending_site_client": {
       const name = payload.name || [payload.last_name, payload.first_name, payload.middle_name].filter(Boolean).join(" ")
-      return `${name || "Без имени"}${payload.phone ? `, ${payload.phone}` : ""} — одобрить, чтобы завести клиента в CRM`
+      const who = `${name || "Без имени"}${payload.phone ? `, ${payload.phone}` : ""}`
+      if (payload.anketa_rejected) return `${who} — анкета отклонена, карточка не заведена`
+      if (payload.client_id)
+        return `${who} — ${payload.client_created ? "заведена карточка" : "дополнена карточка"} клиента №${payload.client_id}`
+      return `${who} — одобрить, чтобы завести клиента в CRM`
     }
     case "drive_delete": {
       const names: string[] = (payload.items || []).map((i: any) => i.name).filter(Boolean)
@@ -187,8 +191,12 @@ function rowAction(r: FeedRow): string {
 function rowLink(r: FeedRow): string | null {
   if (r.source === "event") return entityLink(r)
   // Анкета с сайта: карточки клиента ещё нет, в записи — номер лида.
-  if (r.source === "request" && r.kind === "pending_site_client")
+  // После одобрения в записи есть номер карточки — ведём на клиента.
+  if (r.source === "request" && r.kind === "pending_site_client") {
+    const clientId = r.raw?.payload?.client_id
+    if (clientId) return `/clients/${clientId}`
     return r.entity_id ? `/leads/${r.entity_id}` : null
+  }
   if (r.source === "request" && r.category === "client" && r.entity_id && !r.kind.includes("delete"))
     return `/clients/${r.entity_id}`
   return null
