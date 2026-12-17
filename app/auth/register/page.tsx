@@ -143,11 +143,9 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center p-4">
       <Card className="w-full max-w-md bg-gradient-to-br from-white to-gray-50 border border-gray-200 shadow-lg hover:shadow-xl transition-all duration-300 rounded-2xl p-1 backdrop-blur-sm hover:-translate-y-1">
         <CardHeader className="space-y-1 text-center animate-fadeIn">
-          <div className="flex items-center justify-center mb-4 group">
-            <Building2 className="h-10 w-10 text-primary mr-2 transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110" />
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-primary to-indigo-600 bg-clip-text group-hover:opacity-90 transition-opacity">
-              CRM Platform
-            </h1>
+          {/* Логотип Ziperion — тот же, что в меню слева (17.12.2026). */}
+          <div className="flex items-center justify-center mb-4">
+            <img src="/ziperion-logo.png" alt="Ziperion Business Platform" className="h-12 w-auto max-w-[240px] object-contain" />
           </div>
           <CardTitle className="text-2xl font-semibold text-gray-900">
             Регистрация

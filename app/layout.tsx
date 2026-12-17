@@ -9,7 +9,7 @@ import Script from "next/script"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "CRM Platform - Система управления клиентами",
+  title: "Ziperion Business Platform",
   description: "Современная CRM система для управления клиентами, задачами и документооборотом",
   icons: {
     icon: "/logo.png",

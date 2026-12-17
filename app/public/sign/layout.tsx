@@ -1,7 +1,7 @@
 import type React from "react"
 
 export const metadata = {
-    title: "Центр подписи документов — CRM Platform",
+    title: "Центр подписи документов — Ziperion",
     description: "Безопасная страница для просмотра и подписания документов",
 }
 
