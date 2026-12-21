@@ -96,6 +96,7 @@ import { BoardOwnerFilter, BRANCH_FILTER_PREFIX } from "@/components/deals/board
 import type { Funnel } from "@/src/models/funnels.model";
 import type { FunnelBoardDeal } from "@/src/models/funnel-stages.model";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { ArchivedLeadsNoDeal } from "@/components/leads/archived-leads-no-deal";
 import { cn } from "@/lib/utils";
 import {
   Command,
@@ -2148,6 +2149,8 @@ export default function DealsPage() {
           </div>
         )}
       </Card >
+      {/* Архив: лиды без сделки (разовая услуга) — отдельным блоком (21.12.2026). */}
+      {(archiveFilter === "archived" || archiveFilter === "all") && <ArchivedLeadsNoDeal search={searchTerm} funnels={funnels} />}
       </>
       )}
 

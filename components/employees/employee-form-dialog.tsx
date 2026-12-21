@@ -212,9 +212,9 @@ export function EmployeeFormDialog({
           {field("Дата выдачи", "id_doc_issued_at", { type: "date", required: false })}
           <div className="sm:col-span-2">{field("Кем выдано", "id_doc_issued_by", { required: false, placeholder: "МВД РК" })}</div>
           <div className="sm:col-span-2 mt-1 text-sm font-medium">Экстренный контакт</div>
-          {field("ФИО", "emergency_name")}
-          {field("Кем приходится", "emergency_relation", { placeholder: "муж, мама, брат…" })}
-          {field("Телефон", "emergency_phone", { placeholder: "+7 700 000 00 00" })}
+          {field("ФИО", "emergency_name", { required: false })}
+          {field("Кем приходится", "emergency_relation", { required: false, placeholder: "муж, мама, брат…" })}
+          {field("Телефон", "emergency_phone", { required: false, placeholder: "+7 700 000 00 00" })}
           <div />
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Должность{req}</Label>

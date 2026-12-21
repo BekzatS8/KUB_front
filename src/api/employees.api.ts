@@ -29,9 +29,11 @@ export interface Employee {
   id_doc_issued_by?: string
   created_at: string
   updated_at: string
+  // в корзине — дата удаления (21.12.2026)
+  deleted_at?: string
 }
 
-export type EmployeeInput = Omit<Employee, 'id' | 'has_photo' | 'created_at' | 'updated_at' | 'branch_name'>
+export type EmployeeInput = Omit<Employee, 'id' | 'has_photo' | 'created_at' | 'updated_at' | 'branch_name' | 'deleted_at'>
 
 export type EmployeeFileCategory = 'passport' | 'id_card' | 'driver_license' | 'diploma' | 'certificate' | 'other'
 
@@ -107,6 +109,24 @@ export const EMPLOYEE_DOC_STATUS_LABELS: Record<EmployeeDocStatus, string> = {
 export async function list_employees(params: Record<string, any>): Promise<{ items: Employee[]; total: number }> {
   const res = await api.get('/employees', { params })
   return { items: res.data?.items || [], total: res.data?.total || 0 }
+}
+
+// Корзина сотрудников (21.12.2026).
+export async function delete_employee(id: number): Promise<void> {
+  await api.delete(`/employees/${id}`)
+}
+
+export async function restore_employee(id: number): Promise<void> {
+  await api.post(`/employees/${id}/restore`)
+}
+
+export async function purge_employee(id: number): Promise<void> {
+  await api.delete(`/employees/${id}/purge`)
+}
+
+export async function empty_employees_trash(): Promise<number> {
+  const res = await api.delete('/employees/trash')
+  return res.data?.deleted ?? 0
 }
 
 export async function list_employee_positions(): Promise<string[]> {

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from "react"
+import { ComboboxSelect as SearchCombobox } from "@/components/searchable-combobox"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
 import { PaginationControls } from "@/components/ui/pagination-controls"
 import {
@@ -432,6 +433,12 @@ export default function TasksPage() {
   const [users, setUsers] = useState<any[]>([])
   const [deals, setDeals] = useState<any[]>([])
   const [leads, setLeads] = useState<any[]>([])
+  // Поиск объекта задачи на сервере: загружены только первые 100 лидов/сделок,
+  // нужного среди них могло не быть (замечание 21.12.2026).
+  const [entitySearch, setEntitySearch] = useState<any[] | null>(null)
+  const [entitySearchLoading, setEntitySearchLoading] = useState(false)
+  const [pickedEntity, setPickedEntity] = useState<any | null>(null)
+  const entitySearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [user, setUser] = useState<any>(null)
   const [canWrite, setCanWrite] = useState(false)
@@ -788,20 +795,71 @@ export default function TasksPage() {
   const getEntityLabel = (entityId: string, entityType: string) => {
     if (entityType === "deal") {
       const deal = deals.find((d) => d.id.toString() === entityId.toString())
-      return deal ? `Сделка #${deal.id}` : "Неизвестно"
+      return `Сделка #${deal?.id ?? entityId}`
     }
     if (entityType === "lead") {
       const lead = leads.find((l) => l.id.toString() === entityId.toString())
-      return lead ? `Лид #${lead.id}` : "Неизвестно"
+      return `Лид #${lead?.id ?? entityId}`
     }
     return "—"
   }
 
-  const entityOptions = formData.entity_type === "deal"
-    ? deals.map((d) => ({ value: d.id.toString(), label: `Сделка #${d.id}` }))
-    : formData.entity_type === "lead"
-    ? leads.map((l) => ({ value: l.id.toString(), label: `Лид #${l.id}` }))
-    : []
+  const entityLabel = (type: string, e: any) => {
+    if (type === "deal") {
+      const name = e.title || e.client_name || ""
+      return `Сделка #${e.id}${name ? ` · ${name}` : ""}`
+    }
+    const extra = [e.title, e.phone].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ")
+    return `Лид #${e.id}${extra ? ` · ${extra}` : ""}`
+  }
+  const entitySource = entitySearch ?? (formData.entity_type === "deal" ? deals : formData.entity_type === "lead" ? leads : [])
+  const entityOptions = (() => {
+    const type = formData.entity_type
+    if (type !== "deal" && type !== "lead") return []
+    const list = [...entitySource]
+    // выбранный из поиска объект остаётся в списке, чтобы было видно его название
+    if (pickedEntity && pickedEntity.type === type && !list.some((e) => String(e.id) === String(pickedEntity.item.id))) {
+      list.unshift(pickedEntity.item)
+    }
+    return list.map((e) => ({ value: e.id.toString(), label: entityLabel(type, e) }))
+  })()
+
+  const handleEntitySearch = (query: string) => {
+    if (entitySearchTimer.current) clearTimeout(entitySearchTimer.current)
+    const term = query.trim()
+    const type = formData.entity_type
+    if (!term || (type !== "deal" && type !== "lead")) {
+      setEntitySearch(null)
+      setEntitySearchLoading(false)
+      return
+    }
+    setEntitySearchLoading(true)
+    entitySearchTimer.current = setTimeout(async () => {
+      try {
+        const params = { page: 1, size: 50, q: term, archive: "all" }
+        let res: any
+        if (type === "lead") {
+          const { list_leads, list_my_leads } = await import("@/src/api/leads.api")
+          try { res = await list_leads(undefined, params) } catch (e: any) {
+            if (e?.response?.status !== 403) throw e
+            res = await list_my_leads(undefined, params)
+          }
+        } else {
+          const { list_deals, list_my_deals } = await import("@/src/api/deals.api")
+          try { res = await list_deals(undefined, params) } catch (e: any) {
+            if (e?.response?.status !== 403) throw e
+            res = await list_my_deals(undefined, params)
+          }
+        }
+        const list = Array.isArray(res) ? res : (res?.items || res?.data || [])
+        setEntitySearch(Array.isArray(list) ? list : [])
+      } catch {
+        setEntitySearch([])
+      } finally {
+        setEntitySearchLoading(false)
+      }
+    }, 300)
+  }
 
   const openCreateDialog = () => {
     resetForm()
@@ -824,6 +882,8 @@ export default function TasksPage() {
   }
 
   const resetForm = () => {
+    setEntitySearch(null)
+    setPickedEntity(null)
     setSelectedTask(null)
     setFormData(emptyForm)
   }
@@ -1616,7 +1676,7 @@ export default function TasksPage() {
               <Label>Тип сущности <span className="text-red-500">*</span></Label>
               <CustomSelect
                 value={formData.entity_type}
-                onChange={(val) => setFormData({ ...formData, entity_type: val as EntityType, entity_id: undefined })}
+                onChange={(val) => { setEntitySearch(null); setPickedEntity(null); setFormData({ ...formData, entity_type: val as EntityType, entity_id: undefined }) }}
                 placeholder="Выберите тип"
                 options={[
                   { value: "deal", label: "Сделка" },
@@ -1627,14 +1687,20 @@ export default function TasksPage() {
 
             <div className="space-y-2">
               <Label>Объект ({formData.entity_type === "deal" ? "Сделка" : formData.entity_type === "lead" ? "Лид" : "—"})</Label>
-              <ComboboxSelect
+              <SearchCombobox
                 value={formData.entity_id?.toString() || ""}
-                onChange={(val) => setFormData({ ...formData, entity_id: val ? Number(val) : undefined })}
+                onChange={(val) => {
+                  const item = entitySource.find((e: any) => String(e.id) === val)
+                  if (item) setPickedEntity({ type: formData.entity_type, item })
+                  setFormData({ ...formData, entity_id: val ? Number(val) : undefined })
+                }}
                 placeholder={formData.entity_type ? "Выберите объект" : "Сначала выберите тип"}
-                searchPlaceholder="Поиск..."
-                emptyText="Ничего не найдено"
+                searchPlaceholder="Номер, имя или телефон"
+                emptyText={entitySearchLoading ? "Ищем…" : "Ничего не найдено"}
                 disabled={!formData.entity_type}
                 options={entityOptions}
+                onSearchChange={handleEntitySearch}
+                loading={entitySearchLoading}
               />
             </div>
 
