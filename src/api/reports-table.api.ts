@@ -212,3 +212,9 @@ export async function searchReportTables(q: string): Promise<ReportSearchHit[]> 
   const res = await api.get('/reports/table/search', { params: { q } })
   return res.data?.items || []
 }
+
+/** Админ: копировать (copy) или передать (move) отчёт другому сотруднику (21.12.2026). */
+export async function shareReportTable(id: number, userId: number, mode: 'copy' | 'move'): Promise<{ report_id: number; user_name: string }> {
+  const res = await api.post(`/reports/table/report/${id}/share`, { user_id: userId, mode })
+  return res.data
+}

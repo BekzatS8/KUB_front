@@ -34,7 +34,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { useMe } from "@/lib/use-role-code"
-import { list_leads, move_lead_stage, take_lead } from "@/src/api/leads.api"
+import { bulk_leads, list_leads, move_lead_stage, take_lead } from "@/src/api/leads.api"
+import { Checkbox } from "@/components/ui/checkbox"
+import { FunnelStageDialog, bulkResultText } from "@/components/leads/bulk-leads-toolbar"
 import { listFunnelStages } from "@/src/api/funnel-stages.api"
 import type { FunnelStage } from "@/src/models/funnel-stages.model"
 
@@ -143,6 +145,11 @@ export function RejectedLeads() {
   const [error, setError] = useState("")
   const [busyId, setBusyId] = useState<number | null>(null)
   const [stagesFor, setStagesFor] = useState<Record<number, FunnelStage[]>>({})
+  // Отметить отказников и вернуть на этап / взять себе разом (21.12.2026).
+  const canBulk = roleCode === "system_admin" || roleCode === "management"
+  const [checked, setChecked] = useState<Set<number>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [stageDlg, setStageDlg] = useState(false)
 
   // Поиск — с задержкой, чтобы не дёргать сервер на каждую букву.
   useEffect(() => {
@@ -174,6 +181,33 @@ export function RejectedLeads() {
   useEffect(() => {
     load()
   }, [load])
+  useEffect(() => { setChecked(new Set()) }, [page, search, source])
+
+  const toggleChecked = (id: number) =>
+    setChecked((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const allChecked = items.length > 0 && items.every((l) => checked.has(l.id))
+  const checkedLeads = items.filter((l) => checked.has(l.id))
+  const checkedFunnels = Array.from(new Set(checkedLeads.map((l) => Number(l.funnel_id || 0))))
+  const oneFunnel = checkedFunnels.length === 1 && checkedFunnels[0] > 0 ? checkedFunnels[0] : 0
+
+  const runBulk = async (action: "move_stage" | "take", what: string, stageId?: number) => {
+    const ids = Array.from(checked)
+    if (!ids.length) return
+    setBulkBusy(true)
+    try {
+      const res = await bulk_leads(ids, action, stageId ? { stage_id: stageId } : {})
+      const text = bulkResultText(res.done, res.failed, what)
+      if (res.failed.length) toast.warning(text)
+      else toast.success(text)
+      setStageDlg(false)
+      setChecked(new Set())
+      await load()
+    } catch (err: any) {
+      toast.error(errorText(err, "Не получилось"))
+    } finally {
+      setBulkBusy(false)
+    }
+  }
 
   // Этапы воронок, нужные для текущей страницы.
   useEffect(() => {
@@ -277,6 +311,39 @@ export function RejectedLeads() {
           </div>
         </div>
 
+        {canBulk && items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b bg-slate-50 px-4 py-2 md:px-6">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-600 select-none">
+              <Checkbox
+                checked={allChecked ? true : checked.size > 0 ? "indeterminate" : false}
+                onCheckedChange={() => setChecked(allChecked ? new Set() : new Set(items.map((l) => l.id)))}
+              />
+              {allChecked ? "Снять отметку" : "Отметить всех на странице"}
+            </label>
+            {checked.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                <span className="text-sm font-medium text-gray-700">Отмечено: {checked.size}</span>
+                <Button
+                  size="sm" variant="outline" className="h-8 gap-1" disabled={bulkBusy || !oneFunnel}
+                  title={oneFunnel ? "" : "Отмечены лиды из разных воронок — отметьте лиды одной воронки"}
+                  onClick={() => setStageDlg(true)}
+                >
+                  <Undo2 className="h-3.5 w-3.5" />Вернуть на этап
+                </Button>
+                <Button size="sm" variant="outline" className="h-8 gap-1" disabled={bulkBusy} onClick={() => runBulk("take", "Теперь ваши")}>
+                  <Hand className="h-3.5 w-3.5" />Взять себе
+                </Button>
+                {!allChecked && (
+                  <button className="text-sm text-gray-500 hover:text-gray-800" onClick={() => setChecked(new Set())}>Снять отметку</button>
+                )}
+              </div>
+            )}
+            {checked.size > 0 && !oneFunnel && (
+              <p className="w-full text-xs text-amber-700">Вернуть на этап можно лидов одной воронки — отметьте лиды одной воронки.</p>
+            )}
+          </div>
+        )}
+
         {/* Заголовки колонок */}
         <div className={cn("hidden border-b bg-gray-50 px-6 py-2 text-xs font-medium uppercase tracking-wide text-gray-500", gridCols)}>
           <span>Клиент</span>
@@ -331,6 +398,10 @@ export function RejectedLeads() {
                 className={cn("group flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-gray-50 md:px-6", gridCols)}
               >
                 {/* Клиент */}
+                <div className="flex min-w-0 items-center gap-2">
+                {canBulk && (
+                  <Checkbox checked={checked.has(lead.id)} onCheckedChange={() => toggleChecked(lead.id)} className="shrink-0" />
+                )}
                 <button
                   type="button"
                   className="flex min-w-0 items-center gap-3 text-left"
@@ -355,6 +426,7 @@ export function RejectedLeads() {
                     </span>
                   </span>
                 </button>
+                </div>
 
                 {/* Филиал, ответственный, дата: на телефоне — одна строка под
                     именем, на широком экране — колонки (md:contents). */}
@@ -445,6 +517,13 @@ export function RejectedLeads() {
             )
           })}
         </div>
+
+        <FunnelStageDialog
+          open={stageDlg} title="Вернуть в работу" description={`Отказников: ${checked.size}. Выберите рабочий этап.`}
+          funnels={[]} fixedFunnelId={oneFunnel || undefined} onlyWorkStages busy={bulkBusy}
+          onClose={() => setStageDlg(false)}
+          onSubmit={(_f, stageId) => runBulk("move_stage", "Снова в работе", stageId)}
+        />
 
         {total > 0 && (
           <div className="flex items-center justify-between border-t px-4 py-3 text-sm text-gray-600 md:px-6">

@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { ArchiveRestore, ArrowLeft, Eye, FileSpreadsheet, RefreshCw, User, Download, Pencil, Trash2, X, Search, NotebookPen } from "lucide-react";
+import { ArchiveRestore, ArrowLeft, Eye, FileSpreadsheet, RefreshCw, User, Download, Pencil, Send, Trash2, X, Search, NotebookPen } from "lucide-react";
+import { ShareReportDialog } from "@/components/reports/share-report-dialog";
 import { Input } from "@/components/ui/input";
 import { ReportNoteEditor } from "@/components/report-note-editor";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ export default function TeamReportsPage() {
   // удаление и корзина — по-прежнему только администратор.
   const [isVisa, setIsVisa] = useState(() => getRoleCode(getCurrentUser()) === "visa");
   const canEditReports = isAdmin || isVisa;
+  const [shareTarget, setShareTarget] = useState<{ id: number; title: string; user_id?: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -323,6 +325,12 @@ export default function TeamReportsPage() {
                     <Pencil className="mr-1.5 h-4 w-4" />
                     Редактировать
                   </Button>
+                  {isAdmin && (
+                    <Button variant="outline" size="sm" onClick={() => setShareTarget(report)}>
+                      <Send className="mr-1.5 h-4 w-4" />
+                      Копировать / передать
+                    </Button>
+                  )}
                   {isAdmin && <Button
                     variant="outline"
                     size="sm"
@@ -376,6 +384,19 @@ export default function TeamReportsPage() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <ShareReportDialog
+          report={shareTarget}
+          onClose={() => setShareTarget(null)}
+          onDone={(mode) => {
+            if (mode === "move") {
+              // Отчёт ушёл к другому сотруднику — назад к списку владельца.
+              setEditing(false);
+              setReport(null);
+              if (owner) openOwner(owner);
+            }
+          }}
+        />
       </div>
     );
   }

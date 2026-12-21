@@ -122,7 +122,7 @@ const MENU: NavEntry[] = [
     // Встречи с клиентами в виде календаря (ТЗ «доработки CRM КУБ», п.6).
     // Заполняют обычно операторы и МОП.
     type: "item", title: "Календарь", href: "/calendar", icon: CalendarDays,
-    roles: ["operator", "sales", "visa", "partner", "management", "admin", "quality_control", "legal"],
+    roles: ["operator", "sales", "visa", "partner", "management", "admin", "quality_control", "legal", "hr"],
   },
   {
     type: "item", title: "Клиенты", href: "/clients", icon: Users,

@@ -90,6 +90,7 @@ import { KanbanBoard } from "@/components/deals/kanban-board";
 import { LazyMount } from "@/components/ui/lazy-mount";
 import { AssignLeadDialog } from "@/components/leads/assign-lead-dialog";
 import { RejectedLeads } from "@/components/leads/rejected-leads";
+import { AdminLeadsList } from "@/components/leads/admin-leads-list";
 import { take_lead } from "@/src/api/leads.api";
 import { take_deal } from "@/src/api/deals.api";
 import { BoardOwnerFilter, BRANCH_FILTER_PREFIX } from "@/components/deals/board-owner-filter";
@@ -182,7 +183,8 @@ export default function DealsPage() {
   // Kanban view state
   // rejected — список отказников (лиды на этапе отказа уходят с доски сюда).
   // null — ещё не знаем, есть ли у пользователя воронки (первое открытие).
-  const [viewMode, setViewMode] = useState<"kanban" | "table" | "rejected" | null>(initialViewMode);
+  // leads — список лидов с массовыми действиями и корзиной (только админ, 21.12.2026).
+  const [viewMode, setViewMode] = useState<"kanban" | "table" | "rejected" | "leads" | null>(initialViewMode);
   // Фильтры канбана (обратная связь заказчика 17.09.2026): по умолчанию менеджер
   // видит свои карточки и новые «ничьи» лиды; «Все лиды филиала» показывает всё,
   // что доступно по филиалу; отдельный выбор менеджера — «сортировка по
@@ -1488,14 +1490,28 @@ export default function DealsPage() {
               Архив — завершённые «Работа выполнена» (ТЗ п.1.5) */}
           {/* Отказники — лиды, ушедшие на этап отказа: с доски они убираются,
               здесь их берут себе и возвращают в работу. */}
-          <Button
-            variant={viewMode === "rejected" ? "default" : "outline"}
-            size="sm"
-            className="h-8"
-            onClick={() => setViewMode("rejected")}
-          >
-            Отказники
-          </Button>
+          {/* Список лидов — только админ; Отказники — админ и руководство (21.12.2026). */}
+          {isAdmin && (
+            <Button
+              variant={viewMode === "leads" ? "default" : "outline"}
+              size="sm"
+              className="h-8"
+              onClick={() => setViewMode("leads")}
+            >
+              <List className="h-4 w-4 mr-1.5" />
+              Список лидов
+            </Button>
+          )}
+          {(isAdmin || isManagement) && (
+            <Button
+              variant={viewMode === "rejected" ? "default" : "outline"}
+              size="sm"
+              className="h-8"
+              onClick={() => setViewMode("rejected")}
+            >
+              Отказники
+            </Button>
+          )}
           {isElevatedRole() && (
             <Button
               variant="outline"
@@ -1721,7 +1737,8 @@ export default function DealsPage() {
         onAssigned={() => setKanbanRefreshKey((k) => k + 1)}
       />
 
-      {viewMode === "rejected" && <RejectedLeads />}
+      {viewMode === "rejected" && (isAdmin || isManagement) && <RejectedLeads />}
+      {viewMode === "leads" && isAdmin && <AdminLeadsList funnels={funnels.map((f) => ({ id: f.id, name: f.name }))} />}
       {viewMode === null && (
         <Card>
           <CardContent className="space-y-3 p-6">

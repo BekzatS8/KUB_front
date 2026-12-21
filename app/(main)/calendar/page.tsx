@@ -257,6 +257,7 @@ function CalendarInner() {
       return { year: d.getFullYear(), month: d.getMonth() };
     });
 
+  const myBranchId = people.find((p) => p.id === myId)?.branch_id;
   const branches = Array.from(
     new Map(people.filter((p) => p.branch_id).map((p) => [p.branch_id!, p.branch_name || `Филиал ${p.branch_id}`])).entries()
   );
@@ -281,17 +282,20 @@ function CalendarInner() {
               />
             </div>
           )}
-          {seesAll && (
+          {/* Календарь общий для филиала (21.12.2026): фильтр по сотруднику —
+              всем; рядовым — коллеги своего филиала. */}
+          {(seesAll || people.length > 0) && (
             <div className="w-52">
               <CustomSelect
                 value={ownerFilter}
                 onChange={setOwnerFilter}
                 placeholder="Все сотрудники"
                 options={[
-                  { value: "", label: "Все сотрудники" },
+                  { value: "", label: seesAll ? "Все сотрудники" : "Все сотрудники филиала" },
                   ...people
                     .filter((p) => !branchFilter || String(p.branch_id) === branchFilter)
-                    .map((p) => ({ value: String(p.id), label: p.name })),
+                    .filter((p) => seesAll || !myBranchId || p.branch_id === myBranchId)
+                    .map((p) => ({ value: String(p.id), label: p.id === myId ? `${p.name} (я)` : p.name })),
                 ]}
               />
             </div>

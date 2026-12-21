@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Archive, ArrowLeft, File as FileIcon, FileText, Forward, Inbox, Loader2, Mail, MailOpen,
-  Paperclip, PenSquare, Plus, Printer, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Star, Trash2, X,
+  AlertTriangle, Archive, ArrowLeft, File as FileIcon, FileText, Flag, Folder as FolderClosed, FolderPlus, Forward, Inbox, Loader2, Mail, MailOpen,
+  Paperclip, PenSquare, Pencil, Plus, Printer, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Star, Trash2, X,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RichEditor, type RichEditorHandle } from "@/components/mail/rich-editor";
 import { printMail } from "@/components/mail/print-mail";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   type MailAccount, type MailAccountInput, type MailAddress, type MailFolder, type MailMessage,
   type MailPreset, type MailSecurity,
+  type MailBulkAction, bulk_mail, create_mail_folder, delete_mail_folder, rename_mail_folder,
   delete_mail_account, delete_mail_message, download_mail_attachment, get_mail_message,
   get_mail_presets, list_mail_accounts, list_mail_folders, list_mail_messages, move_mail_message, save_mail_account, send_mail,
   set_mail_flags, sync_mail, update_mail_signature,
@@ -64,7 +66,7 @@ const FOLDER_TITLES: Record<string, string> = {
 const folderTitle = (f: MailFolder) => FOLDER_TITLES[f.role] ?? f.name;
 function FolderIcon({ role, className }: { role: string; className?: string }) {
   const Icon = role === "inbox" ? Inbox : role === "sent" ? Send : role === "drafts" ? FileText
-    : role === "trash" ? Trash2 : role === "junk" ? ShieldAlert : role === "archive" ? Archive : Mail;
+    : role === "trash" ? Trash2 : role === "junk" ? ShieldAlert : role === "archive" ? Archive : FolderClosed;
   return <Icon className={className} />;
 }
 
@@ -423,7 +425,15 @@ export default function MailPage() {
   const [adding, setAdding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [folders, setFolders] = useState<MailFolder[]>([]);
-  const [folderId, setFolderId] = useState<number | null>(null);
+  const [folderId, setFolderIdRaw] = useState<number | null>(null);
+  // «Избранное» / «Важное» — подборки по всем папкам (21.12.2026).
+  const [view, setView] = useState<"starred" | "important" | null>(null);
+  const setFolderId = (v: number | null | ((cur: number | null) => number | null)) => { setView(null); setFolderIdRaw(v as any); };
+  // Отмеченные письма для массовых действий.
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [folderDlg, setFolderDlg] = useState<{ mode: "create" | "rename" | "delete"; folder?: MailFolder; name: string } | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
   const [messages, setMessages] = useState<MailMessage[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -439,7 +449,7 @@ export default function MailPage() {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [sigForm, setSigForm] = useState({ signature: "", display_name: "" });
 
-  const folder = folders.find((f) => f.id === folderId) ?? null;
+  const folder = view ? null : folders.find((f) => f.id === folderId) ?? null;
 
   const curId = account?.id;
 
@@ -466,7 +476,7 @@ export default function MailPage() {
     const fs = await list_mail_folders(curId);
     setFolders(fs);
     publishUnread(fs);
-    setFolderId((cur) => (cur && fs.some((f) => f.id === cur) ? cur : fs.find((f) => f.role === "inbox")?.id ?? fs[0]?.id ?? null));
+    setFolderIdRaw((cur) => (cur && fs.some((f) => f.id === cur) ? cur : fs.find((f) => f.role === "inbox")?.id ?? fs[0]?.id ?? null));
     return fs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curId]);
@@ -479,6 +489,7 @@ export default function MailPage() {
   useEffect(() => {
     setFolders([]);
     setFolderId(null);
+    setChecked(new Set());
     setMessages([]);
     setSelectedId(null);
     setMessage(null);
@@ -486,13 +497,16 @@ export default function MailPage() {
   }, [curId, loadFolders, toast]);
 
   const loadList = useCallback(async (opts: { page?: number; silent?: boolean } = {}) => {
-    if (!folderId) return;
+    if (!folderId && !view) return;
     const p = opts.page ?? 1;
     if (!opts.silent) setListLoading(true);
     try {
       // При тихом обновлении перечитываем столько, сколько уже показано.
       const size = opts.silent ? Math.min(100, Math.max(PAGE_SIZE, page * PAGE_SIZE)) : PAGE_SIZE;
-      const res = await list_mail_messages({ folder_id: folderId, page: opts.silent ? 1 : p, size, q: q || undefined, account_id: curId });
+      const res = await list_mail_messages({
+        ...(view ? { view } : { folder_id: folderId ?? undefined }),
+        page: opts.silent ? 1 : p, size, q: q || undefined, account_id: curId,
+      });
       setTotal(res.total);
       setMessages((prev) => (p > 1 && !opts.silent ? [...prev, ...res.items] : res.items));
       if (!opts.silent) setPage(p);
@@ -501,15 +515,16 @@ export default function MailPage() {
     } finally {
       if (!opts.silent) setListLoading(false);
     }
-  }, [folderId, q, page, toast, curId]);
+  }, [folderId, view, q, page, toast, curId]);
 
   useEffect(() => {
     setMessages([]);
     setSelectedId(null);
     setMessage(null);
+    setChecked(new Set());
     loadList({ page: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folderId, q]);
+  }, [folderId, view, q]);
 
   // Открыли папку — сразу показываем то, что уже есть, и тихо сверяемся с
   // сервером (письма могли прийти или уйти из другой программы, с телефона).
@@ -576,11 +591,11 @@ export default function MailPage() {
   };
 
   const patchLocal = (m: MailMessage) => {
-    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, seen: m.seen, flagged: m.flagged, answered: m.answered } : x)));
-    setMessage((cur) => (cur && cur.id === m.id ? { ...cur, seen: m.seen, flagged: m.flagged } : cur));
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, seen: m.seen, flagged: m.flagged, answered: m.answered, important: m.important } : x)));
+    setMessage((cur) => (cur && cur.id === m.id ? { ...cur, seen: m.seen, flagged: m.flagged, important: m.important } : cur));
   };
 
-  const toggleFlag = async (m: MailMessage, flags: { seen?: boolean; flagged?: boolean }) => {
+  const toggleFlag = async (m: MailMessage, flags: { seen?: boolean; flagged?: boolean; important?: boolean }) => {
     try {
       const upd = await set_mail_flags(m.id, flags);
       patchLocal(upd);
@@ -594,6 +609,83 @@ export default function MailPage() {
     setMessages((prev) => prev.filter((x) => x.id !== id));
     setTotal((t) => Math.max(0, t - 1));
     if (selectedId === id) { setSelectedId(null); setMessage(null); }
+  };
+
+  // ── Массовые действия над отмеченными письмами ──
+  const toggleChecked = (id: number, on: boolean) =>
+    setChecked((prev) => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; });
+  const allChecked = messages.length > 0 && messages.every((m) => checked.has(m.id));
+  const someChecked = checked.size > 0;
+
+  const BULK_DONE: Record<MailBulkAction, string> = {
+    read: "Отмечено прочитанным", unread: "Отмечено непрочитанным", star: "Добавлено в избранное", unstar: "Убрано из избранного",
+    important: "Отмечено важным", unimportant: "Снята отметка «Важное»", move: "Перенесено", spam: "Перенесено в спам", delete: "Удалено",
+  };
+  const doBulk = async (action: MailBulkAction, destId?: number) => {
+    const ids = Array.from(checked);
+    if (ids.length === 0) return;
+    if (action === "delete" && folder?.role === "trash" && !window.confirm(`Удалить навсегда писем: ${ids.length}? Восстановить их будет нельзя.`)) return;
+    setBulkBusy(true);
+    try {
+      const done = await bulk_mail(ids, action, curId, destId);
+      const removes = action === "move" || action === "spam" || action === "delete";
+      if (removes) {
+        setMessages((prev) => prev.filter((x) => !checked.has(x.id)));
+        setTotal((t) => Math.max(0, t - done));
+        if (selectedId && checked.has(selectedId)) { setSelectedId(null); setMessage(null); }
+      } else {
+        const patch: Partial<MailMessage> =
+          action === "read" ? { seen: true } : action === "unread" ? { seen: false }
+          : action === "star" ? { flagged: true } : action === "unstar" ? { flagged: false }
+          : action === "important" ? { important: true } : { important: false };
+        setMessages((prev) => prev.map((x) => (checked.has(x.id) ? { ...x, ...patch } : x)));
+        setMessage((cur) => (cur && checked.has(cur.id) ? { ...cur, ...patch } : cur));
+      }
+      setChecked(new Set());
+      const dest = destId ? folders.find((f) => f.id === destId) : null;
+      toast({ title: `${BULK_DONE[action]}${dest ? `: ${folderTitle(dest)}` : ""} — ${done}` });
+      loadFolders().catch(() => {});
+      // В подборке письмо без отметки больше не должно показываться.
+      if (view) loadList({ silent: true });
+    } catch (e: any) {
+      toast({ title: "Не получилось", description: errText(e), variant: "destructive" });
+      loadList({ silent: true });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const saveFolderDlg = async () => {
+    if (!folderDlg) return;
+    setFolderBusy(true);
+    try {
+      if (folderDlg.mode === "create") {
+        const f = await create_mail_folder(folderDlg.name, curId);
+        await loadFolders();
+        toast({ title: `Папка «${f.name}» создана` });
+      } else if (folderDlg.mode === "rename" && folderDlg.folder) {
+        await rename_mail_folder(folderDlg.folder.id, folderDlg.name, curId);
+        await loadFolders();
+        toast({ title: "Папка переименована" });
+      } else if (folderDlg.mode === "delete" && folderDlg.folder) {
+        const wasOpen = folderDlg.folder.id === folderId;
+        await delete_mail_folder(folderDlg.folder.id, curId);
+        if (wasOpen) setFolderIdRaw(null);
+        await loadFolders();
+        toast({ title: "Папка удалена" });
+      }
+      setFolderDlg(null);
+    } catch (e: any) {
+      toast({ title: "Не получилось", description: errText(e), variant: "destructive" });
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const doSpam = async (m: MailMessage) => {
+    const junk = folders.find((f) => f.role === "junk");
+    if (!junk) { toast({ title: "В ящике нет папки «Спам»", variant: "destructive" }); return; }
+    await doMove(m, junk.id);
   };
 
   const doDelete = async (m: MailMessage) => {
@@ -687,26 +779,97 @@ export default function MailPage() {
   }
 
   const isSentLike = folder?.role === "sent" || folder?.role === "drafts";
-  const moveTargets = folders.filter((f) => f.id !== folderId);
+  const moveTargets = folders.filter((f) => view || f.id !== folderId);
+  const systemFolders = folders.filter((f) => f.role !== "");
+  const userFolders = folders.filter((f) => f.role === "");
+  const junkFolder = folders.find((f) => f.role === "junk");
+
+  const folderButton = (f: MailFolder) => {
+    const active = !view && f.id === folderId;
+    return (
+      <div key={f.id} className="group relative">
+        <button
+          onClick={() => setFolderId(f.id)}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+            active ? "bg-blue-600 text-white" : "text-slate-700 hover:bg-slate-100",
+          )}
+        >
+          <FolderIcon role={f.role} className={cn("h-4 w-4 shrink-0", active ? "text-white" : "text-slate-500")} />
+          <span className="min-w-0 flex-1 truncate">{folderTitle(f)}</span>
+          {f.unread > 0 && f.role !== "sent" && f.role !== "trash" && (
+            <span className={cn("shrink-0 text-xs font-semibold", f.role === "" && "group-hover:opacity-0", active ? "text-white" : "text-blue-600")}>{f.unread}</span>
+          )}
+        </button>
+        {f.role === "" && (
+          <div className="absolute top-1/2 right-1 hidden -translate-y-1/2 gap-0.5 group-hover:flex">
+            <button title="Переименовать" onClick={() => setFolderDlg({ mode: "rename", folder: f, name: f.name })}
+              className={cn("rounded p-1", active ? "text-white hover:bg-blue-500" : "text-slate-500 hover:bg-slate-200")}>
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button title="Удалить папку" onClick={() => setFolderDlg({ mode: "delete", folder: f, name: f.name })}
+              className={cn("rounded p-1", active ? "text-white hover:bg-blue-500" : "text-red-500 hover:bg-red-50")}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+  const viewButton = (v: "starred" | "important", title: string, Icon: typeof Star) => (
+    <button
+      key={v} onClick={() => setView(v)}
+      className={cn("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+        view === v ? "bg-blue-600 text-white" : "text-slate-700 hover:bg-slate-100")}
+    >
+      <Icon className={cn("h-4 w-4 shrink-0", view === v ? "text-white" : v === "starred" ? "text-amber-500" : "text-red-500")} />
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+    </button>
+  );
 
   const folderList = (
     <nav className="space-y-0.5">
-      {folders.map((f) => (
-        <button
-          key={f.id} onClick={() => setFolderId(f.id)}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
-            f.id === folderId ? "bg-blue-600 text-white" : "text-slate-700 hover:bg-slate-100",
-          )}
-        >
-          <FolderIcon role={f.role} className={cn("h-4 w-4 shrink-0", f.id === folderId ? "text-white" : "text-slate-500")} />
-          <span className="min-w-0 flex-1 truncate">{folderTitle(f)}</span>
-          {f.unread > 0 && f.role !== "sent" && f.role !== "trash" && (
-            <span className={cn("shrink-0 text-xs font-semibold", f.id === folderId ? "text-white" : "text-blue-600")}>{f.unread}</span>
-          )}
+      {systemFolders.map(folderButton)}
+      {viewButton("starred", "Избранное", Star)}
+      {viewButton("important", "Важное", Flag)}
+      <div className="flex items-center justify-between px-3 pt-3 pb-1">
+        <span className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Мои папки</span>
+        <button title="Новая папка" onClick={() => setFolderDlg({ mode: "create", name: "" })} className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-600">
+          <FolderPlus className="h-4 w-4" />
         </button>
-      ))}
+      </div>
+      {userFolders.map(folderButton)}
+      {userFolders.length === 0 && (
+        <button onClick={() => setFolderDlg({ mode: "create", name: "" })} className="w-full px-3 py-1 text-left text-xs text-slate-400 hover:text-blue-600">
+          Создать папку: работа, семья, бухгалтерия…
+        </button>
+      )}
     </nav>
+  );
+
+  const bulkBar = (
+    <div className="flex flex-wrap items-center gap-1 border-b border-slate-100 bg-blue-50/60 px-2 py-1.5">
+      <span className="mr-1 text-xs font-medium text-slate-700">Выбрано: {checked.size}</span>
+      <Button variant="ghost" size="sm" className="h-7 px-2" title="Отметить прочитанными" disabled={bulkBusy} onClick={() => doBulk("read")}><MailOpen className="h-4 w-4" /></Button>
+      <Button variant="ghost" size="sm" className="h-7 px-2" title="Отметить непрочитанными" disabled={bulkBusy} onClick={() => doBulk("unread")}><Mail className="h-4 w-4" /></Button>
+      <Button variant="ghost" size="sm" className="h-7 px-2" title="Отметить важными" disabled={bulkBusy} onClick={() => doBulk("important")}><Flag className="h-4 w-4 text-red-500" /></Button>
+      <Button variant="ghost" size="sm" className="h-7 px-2" title="В избранное" disabled={bulkBusy} onClick={() => doBulk("star")}><Star className="h-4 w-4 text-amber-500" /></Button>
+      {view === "important" && <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={bulkBusy} onClick={() => doBulk("unimportant")}>Не важно</Button>}
+      {view === "starred" && <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={bulkBusy} onClick={() => doBulk("unstar")}>Убрать из избранного</Button>}
+      {junkFolder && folder?.role !== "junk" && (
+        <Button variant="ghost" size="sm" className="h-7 px-2" title="В спам" disabled={bulkBusy} onClick={() => doBulk("spam")}><ShieldAlert className="h-4 w-4" /></Button>
+      )}
+      <Button variant="ghost" size="sm" className="h-7 px-2" title={folder?.role === "trash" ? "Удалить навсегда" : "Удалить"} disabled={bulkBusy} onClick={() => doBulk("delete")}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+      {moveTargets.length > 0 && (
+        <CustomSelect
+          value="" placeholder="Перенести в…" triggerClassName="h-7 text-xs" dropdownWidth={200}
+          onChange={(v) => doBulk("move", Number(v))}
+          options={moveTargets.map((f) => ({ value: String(f.id), label: folderTitle(f) }))}
+        />
+      )}
+      {bulkBusy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+      <button className="ml-auto text-xs text-slate-500 hover:text-slate-800" onClick={() => setChecked(new Set())}>Снять выбор</button>
+    </div>
   );
 
   const reader = message ? (
@@ -719,7 +882,10 @@ export default function MailPage() {
         <Button variant="ghost" size="sm" onClick={() => startReply(message, true)} title="Ответить всем"><ReplyAll className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Всем</span></Button>
         <Button variant="ghost" size="sm" onClick={() => startForward(message)} title="Переслать"><Forward className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Переслать</span></Button>
         <div className="flex-1" />
-        <Button variant="ghost" size="sm" title={message.flagged ? "Снять отметку" : "Отметить как важное"} onClick={() => toggleFlag(message, { flagged: !message.flagged })}>
+        <Button variant="ghost" size="sm" title={message.important ? "Снять «Важное»" : "Отметить как важное"} onClick={() => toggleFlag(message, { important: !message.important })}>
+          <Flag className={cn("h-4 w-4", message.important && "fill-red-500 text-red-500")} />
+        </Button>
+        <Button variant="ghost" size="sm" title={message.flagged ? "Убрать из избранного" : "В избранное"} onClick={() => toggleFlag(message, { flagged: !message.flagged })}>
           <Star className={cn("h-4 w-4", message.flagged && "fill-amber-400 text-amber-400")} />
         </Button>
         <Button variant="ghost" size="sm" title="Отметить непрочитанным" onClick={() => toggleFlag(message, { seen: false })}>
@@ -742,6 +908,11 @@ export default function MailPage() {
         >
           <Printer className="h-4 w-4" />
         </Button>
+        {junkFolder && message.folder_id !== junkFolder.id && (
+          <Button variant="ghost" size="sm" title="В спам" onClick={() => doSpam(message)}>
+            <ShieldAlert className="h-4 w-4" />
+          </Button>
+        )}
         <Button variant="ghost" size="sm" title={folder?.role === "trash" ? "Удалить навсегда" : "В корзину"} onClick={() => doDelete(message)}>
           <Trash2 className="h-4 w-4 text-red-500" />
         </Button>
@@ -829,11 +1000,21 @@ export default function MailPage() {
           <button
             key={f.id} onClick={() => setFolderId(f.id)}
             className={cn("flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs",
-              f.id === folderId ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700")}
+              !view && f.id === folderId ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700")}
           >
             {folderTitle(f)}{f.unread > 0 && f.role === "inbox" && <span className="font-bold">{f.unread}</span>}
           </button>
         ))}
+        {(["starred", "important"] as const).map((v) => (
+          <button key={v} onClick={() => setView(v)}
+            className={cn("flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs",
+              view === v ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700")}>
+            {v === "starred" ? "Избранное" : "Важное"}
+          </button>
+        ))}
+        <button onClick={() => setFolderDlg({ mode: "create", name: "" })} className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs text-slate-500">
+          <FolderPlus className="h-3.5 w-3.5" />Папка
+        </button>
       </div>
 
       <Card className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden p-0 md:grid-cols-[minmax(260px,340px)_1fr] lg:grid-cols-[190px_minmax(280px,360px)_1fr]">
@@ -843,11 +1024,21 @@ export default function MailPage() {
         {/* Список */}
         <div className={cn("flex min-h-0 flex-col border-r border-slate-100", selectedId && "hidden md:flex")}>
           <div className="flex items-center gap-2 border-b border-slate-100 p-2">
+            <Checkbox
+              title={allChecked ? "Снять отметку со всех" : "Отметить все"}
+              checked={allChecked ? true : someChecked ? "indeterminate" : false}
+              disabled={messages.length === 0}
+              onCheckedChange={() => setChecked(allChecked ? new Set() : new Set(messages.map((m) => m.id)))}
+              className="ml-1"
+            />
             <div className="hidden md:block lg:hidden">
               <CustomSelect
-                value={String(folderId ?? "")} triggerClassName="h-9 w-36 text-xs" dropdownWidth={200}
-                onChange={(v) => setFolderId(Number(v))}
-                options={folders.map((f) => ({ value: String(f.id), label: folderTitle(f) + (f.unread && f.role === "inbox" ? ` (${f.unread})` : "") }))}
+                value={view ?? String(folderId ?? "")} triggerClassName="h-9 w-36 text-xs" dropdownWidth={200}
+                onChange={(v) => (v === "starred" || v === "important" ? setView(v) : setFolderId(Number(v)))}
+                options={[
+                  ...folders.map((f) => ({ value: String(f.id), label: folderTitle(f) + (f.unread && f.role === "inbox" ? ` (${f.unread})` : "") })),
+                  { value: "starred", label: "Избранное" }, { value: "important", label: "Важное" },
+                ]}
               />
             </div>
             <form className="relative flex-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); }}>
@@ -855,26 +1046,32 @@ export default function MailPage() {
               <Input className="h-9 pl-8 text-sm" placeholder="Поиск" value={qInput} onChange={(e) => { setQInput(e.target.value); if (!e.target.value) setQ(""); }} />
             </form>
           </div>
+          {someChecked && bulkBar}
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
             {listLoading && messages.length === 0 ? (
               <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>
             ) : messages.length === 0 ? (
-              <p className="p-8 text-center text-sm text-slate-400">{q ? "Ничего не найдено" : "Писем нет"}</p>
+              <p className="p-8 text-center text-sm text-slate-400">
+                {q ? "Ничего не найдено" : view === "starred" ? "В избранном пусто — отметьте письмо звёздочкой" : view === "important" ? "Важных писем нет — отметьте письмо флажком" : "Писем нет"}
+              </p>
             ) : (
               <>
                 {messages.map((m) => (
+                  <div key={m.id} className={cn("flex border-b border-slate-50 transition-colors",
+                    m.id === selectedId ? "bg-blue-50" : checked.has(m.id) ? "bg-blue-50/50" : "hover:bg-slate-50")}>
+                  <label className="flex shrink-0 cursor-pointer items-start py-3 pr-1 pl-3" onClick={(e) => e.stopPropagation()}>
+                    <Checkbox checked={checked.has(m.id)} onCheckedChange={(v) => toggleChecked(m.id, v === true)} />
+                  </label>
                   <button
-                    key={m.id} onClick={() => openMessage(m)}
-                    className={cn(
-                      "block w-full border-b border-slate-50 px-3 py-2.5 text-left transition-colors",
-                      m.id === selectedId ? "bg-blue-50" : "hover:bg-slate-50",
-                    )}
+                    onClick={() => openMessage(m)}
+                    className="block min-w-0 flex-1 py-2.5 pr-3 pl-2 text-left"
                   >
                     <div className="flex items-center gap-2">
                       {!m.seen && <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />}
                       <span className={cn("min-w-0 flex-1 truncate text-sm", m.seen ? "text-slate-700" : "font-semibold text-slate-900")}>
                         {isSentLike ? `Кому: ${m.to.map(addrName).join(", ") || "—"}` : addrName(m.from) || "(без отправителя)"}
                       </span>
+                      {m.important && <Flag className="h-3.5 w-3.5 shrink-0 fill-red-500 text-red-500" />}
                       {m.flagged && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" />}
                       {m.has_attachments && <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
                       <span className="shrink-0 text-xs text-slate-400">{shortDate(m.sent_at)}</span>
@@ -885,6 +1082,7 @@ export default function MailPage() {
                     </div>
                     {m.snippet && <p className="mt-0.5 truncate text-xs text-slate-400">{m.snippet}</p>}
                   </button>
+                  </div>
                 ))}
                 {messages.length < total && (
                   <div className="p-3 text-center">
@@ -914,6 +1112,37 @@ export default function MailPage() {
           if (folder?.role === "sent") setTimeout(() => doSync(), 300);
         }}
       />
+
+      <Dialog open={!!folderDlg} onOpenChange={(o) => !o && !folderBusy && setFolderDlg(null)}>
+        <DialogContent className="w-[calc(100vw-1rem)] max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{folderDlg?.mode === "create" ? "Новая папка" : folderDlg?.mode === "rename" ? "Переименовать папку" : "Удалить папку?"}</DialogTitle>
+            {folderDlg?.mode === "delete" && (
+              <DialogDescription>
+                Папка «{folderDlg.folder?.name}» удалится из ящика. Письма из неё перейдут в «Корзину».
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          {folderDlg && folderDlg.mode !== "delete" && (
+            <form onSubmit={(e) => { e.preventDefault(); saveFolderDlg(); }} className="space-y-1.5">
+              <Label>Название</Label>
+              <Input autoFocus maxLength={60} value={folderDlg.name} placeholder="Например: Бухгалтерия"
+                onChange={(e) => setFolderDlg({ ...folderDlg, name: e.target.value })} />
+            </form>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={folderBusy} onClick={() => setFolderDlg(null)}>Отмена</Button>
+            <Button
+              variant={folderDlg?.mode === "delete" ? "destructive" : "default"}
+              disabled={folderBusy || (folderDlg?.mode !== "delete" && !folderDlg?.name.trim())}
+              onClick={saveFolderDlg}
+            >
+              {folderBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {folderDlg?.mode === "create" ? "Создать" : folderDlg?.mode === "rename" ? "Сохранить" : "Удалить"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="w-[calc(100vw-1rem)] max-w-md">

@@ -46,7 +46,7 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   { prefix: "/deals", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
   { prefix: "/leads", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
   { prefix: "/clients", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner"] },
-  { prefix: "/calendar", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
+  { prefix: "/calendar", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal", "hr"] },
   { prefix: "/whatsapp", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
 ]
 

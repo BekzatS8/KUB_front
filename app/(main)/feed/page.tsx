@@ -37,6 +37,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from "lucide-react"
 import { getRoleCode } from "@/lib/auth"
 import { getMe } from "@/src/api/auth.api"
@@ -221,6 +222,11 @@ export default function FeedPage() {
   const [total, setTotal] = useState(0)
   const [pendingCount, setPendingCount] = useState(0)
   const [canSeeEvents, setCanSeeEvents] = useState(false)
+  // Удаление из ленты — только админ (21.12.2026): отмеченные строки (key).
+  const [canDelete, setCanDelete] = useState(false)
+  const [delKeys, setDelKeys] = useState<Set<string>>(new Set())
+  const [confirmDel, setConfirmDel] = useState<"selected" | "all" | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [page, setPage] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -293,7 +299,9 @@ export default function FeedPage() {
       setTotal(res.total || 0)
       setPendingCount(res.pending || 0)
       setCanSeeEvents(!!res.can_see_events)
+      setCanDelete(!!res.can_delete)
       setPage(p)
+      setDelKeys(new Set())
       setSelectedFeedIds(new Set())
       setSelectedUserIds(new Set())
     } catch (err: any) {
@@ -416,6 +424,42 @@ export default function FeedPage() {
     } else {
       setSelectedFeedIds(new Set(pendingFeedIds))
       setSelectedUserIds(new Set(pendingUserIds))
+    }
+  }
+
+  // ── Удаление из ленты (админ) ──
+  const deletableRows = rows.filter((r) => r.status !== "pending")
+  const allMarked = rows.length > 0 && deletableRows.every((r) => delKeys.has(r.key)) && (totalPending === 0 || allSelected)
+  const toggleDelKey = (key: string) =>
+    setDelKeys((prev) => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  const toggleMarkAll = () => {
+    if (allMarked) {
+      setDelKeys(new Set())
+      clearSelection()
+    } else {
+      setDelKeys(new Set(deletableRows.map((r) => r.key)))
+      setSelectedFeedIds(new Set(pendingFeedIds))
+      setSelectedUserIds(new Set(pendingUserIds))
+    }
+  }
+  const doDeleteFromFeed = async () => {
+    if (!confirmDel) return
+    setDeleting(true)
+    try {
+      const res = confirmDel === "all"
+        ? await FeedAPI.clearFeed()
+        : await FeedAPI.hideFeedItems(rows.filter((r) => delKeys.has(r.key)).map((r) => ({ source: r.source, id: Number(r.id) })))
+      toast.success(`Удалено из ленты: ${res.hidden}` + (res.skipped_pending ? ` · ожидающие решения заявки оставлены: ${res.skipped_pending}` : ""))
+      setConfirmDel(null)
+      fetchPage(confirmDel === "all" ? 1 : page)
+    } catch (err: any) {
+      toast.error(errorText(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -584,9 +628,37 @@ export default function FeedPage() {
           )}
         </div>
 
+        {/* Админ: отметить записи, удалить из ленты, очистить ленту (21.12.2026). */}
+        {canDelete && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-slate-50 px-4 py-2">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <Checkbox checked={allMarked} disabled={!rows.length} onCheckedChange={toggleMarkAll} />
+              <span className="text-sm text-slate-600">{allMarked ? "Снять отметку" : "Отметить всё на странице"}</span>
+            </label>
+            {(delKeys.size > 0 || totalSelected > 0) && (
+              <button className="text-sm text-slate-500 hover:text-slate-800" onClick={() => { setDelKeys(new Set()); clearSelection() }}>
+                Снять отметку
+              </button>
+            )}
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {totalSelected > 0 && (
+                <>
+                  <span className="text-sm text-slate-600">Заявок: {totalSelected}</span>
+                  <Button size="sm" className="bg-green-600 hover:bg-green-700" disabled={bulkProcessing} onClick={handleBulkApprove}>Одобрить</Button>
+                  <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" disabled={bulkProcessing} onClick={() => setIsBulkRejectOpen(true)}>Отклонить</Button>
+                </>
+              )}
+              <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" disabled={delKeys.size === 0} onClick={() => setConfirmDel("selected")}>
+                <Trash2 className="h-4 w-4 mr-1" /> Удалить из ленты{delKeys.size > 0 ? ` (${delKeys.size})` : ""}
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => setConfirmDel("all")}>Очистить ленту</Button>
+            </div>
+          </div>
+        )}
+
         {/* Массовые действия (#3): выбрать ожидающие на странице и одобрить
             или отклонить одной кнопкой. */}
-        {isElevated && totalPending > 0 && (
+        {!canDelete && isElevated && totalPending > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-slate-50 px-4 py-2">
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <Checkbox checked={allSelected} onCheckedChange={toggleSelectAll} />
@@ -620,7 +692,7 @@ export default function FeedPage() {
             <Table className="min-w-[980px]">
               <TableHeader>
                 <TableRow>
-                  {isElevated && <TableHead className="w-8" />}
+                  {(isElevated || canDelete) && <TableHead className="w-8" />}
                   <TableHead className="w-[120px]">Когда</TableHead>
                   <TableHead className="w-[130px]">Категория</TableHead>
                   <TableHead>Что сделано</TableHead>
@@ -632,12 +704,12 @@ export default function FeedPage() {
                 {isLoading && !rows.length ? (
                   [...Array(8)].map((_, i) => (
                     <TableRow key={i}>
-                      <TableCell colSpan={isElevated ? 6 : 5}><Skeleton className="h-8 w-full" /></TableCell>
+                      <TableCell colSpan={isElevated || canDelete ? 6 : 5}><Skeleton className="h-8 w-full" /></TableCell>
                     </TableRow>
                   ))
                 ) : !rows.length ? (
                   <TableRow>
-                    <TableCell colSpan={isElevated ? 6 : 5} className="py-14 text-center">
+                    <TableCell colSpan={isElevated || canDelete ? 6 : 5} className="py-14 text-center">
                       <FileText className="h-10 w-10 text-slate-200 mx-auto mb-3" />
                       <p className="text-slate-500 font-medium">Ничего не найдено</p>
                       <p className="text-slate-400 text-sm mt-1">
@@ -655,15 +727,17 @@ export default function FeedPage() {
                     const d = new Date(r.created_at)
                     return (
                       <TableRow key={r.key} className={`${isLoading ? "opacity-60" : ""} ${r.status === "pending" ? "bg-yellow-50/60" : ""}`}>
-                        {isElevated && (
+                        {(isElevated || canDelete) && (
                           <TableCell className="align-top">
-                            {canAct && (
+                            {canAct ? (
                               r.source === "request" ? (
                                 <Checkbox checked={selectedFeedIds.has(r.raw.id)} onCheckedChange={() => toggleFeedSelected(r.raw.id)} />
                               ) : (
                                 <Checkbox checked={selectedUserIds.has(r.raw.id)} onCheckedChange={() => toggleUserSelected(r.raw.id)} />
                               )
-                            )}
+                            ) : canDelete && r.status !== "pending" ? (
+                              <Checkbox checked={delKeys.has(r.key)} onCheckedChange={() => toggleDelKey(r.key)} />
+                            ) : null}
                           </TableCell>
                         )}
                         <TableCell className="align-top whitespace-nowrap text-xs text-slate-600">
@@ -917,6 +991,26 @@ export default function FeedPage() {
       </AlertDialog>
 
       {/* Массовое отклонение (#3): одна причина на все выбранные заявки. */}
+      <AlertDialog open={!!confirmDel} onOpenChange={(o) => !o && !deleting && setConfirmDel(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmDel === "all" ? "Очистить ленту?" : `Удалить из ленты: ${delKeys.size}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDel === "all"
+                ? "Из ленты уйдут все события и рассмотренные заявки. Заявки, которые ждут решения, останутся."
+                : "Отмеченные записи пропадут из ленты у всех."}{" "}
+              Сами документы, клиенты, сделки и сотрудники не удаляются.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Отмена</AlertDialogCancel>
+            <AlertDialogAction className="bg-red-600 hover:bg-red-700" disabled={deleting} onClick={(e) => { e.preventDefault(); doDeleteFromFeed() }}>
+              {confirmDel === "all" ? "Очистить" : "Удалить"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={isBulkRejectOpen} onOpenChange={setIsBulkRejectOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -85,6 +85,7 @@ export interface MailMessage {
   seen: boolean
   flagged: boolean
   answered: boolean
+  important?: boolean
   has_attachments: boolean
   snippet: string
   body_text?: string
@@ -135,7 +136,9 @@ export async function sync_mail(folder_id?: number, accountId?: number): Promise
 }
 
 export async function list_mail_messages(params: {
-  folder_id: number
+  folder_id?: number
+  /** «Избранное» (starred) / «Важное» (important) — по всем папкам ящика. */
+  view?: 'starred' | 'important'
   page?: number
   size?: number
   q?: string
@@ -150,7 +153,7 @@ export async function get_mail_message(id: number): Promise<MailMessage> {
   return res.data
 }
 
-export async function set_mail_flags(id: number, flags: { seen?: boolean; flagged?: boolean }): Promise<MailMessage> {
+export async function set_mail_flags(id: number, flags: { seen?: boolean; flagged?: boolean; important?: boolean }): Promise<MailMessage> {
   const res = await api.patch(`/mail/messages/${id}`, flags, SLOW)
   return res.data
 }
@@ -161,6 +164,28 @@ export async function move_mail_message(id: number, folder_id: number): Promise<
 
 export async function delete_mail_message(id: number): Promise<void> {
   await api.delete(`/mail/messages/${id}`, SLOW)
+}
+
+export type MailBulkAction = 'read' | 'unread' | 'star' | 'unstar' | 'important' | 'unimportant' | 'move' | 'spam' | 'delete'
+
+/** Действие над выбранными письмами (21.12.2026). */
+export async function bulk_mail(ids: number[], action: MailBulkAction, accountId?: number, dest_folder_id?: number): Promise<number> {
+  const res = await api.post('/mail/messages/bulk', { ids, action, dest_folder_id, account_id: accountId ?? 0 }, SLOW)
+  return res.data?.done ?? 0
+}
+
+/** Свои папки: создать, переименовать, удалить (письма — в корзину). */
+export async function create_mail_folder(name: string, accountId?: number): Promise<MailFolder> {
+  const res = await api.post('/mail/folders', { name }, { params: acc(accountId), ...SLOW })
+  return res.data
+}
+
+export async function rename_mail_folder(id: number, name: string, accountId?: number): Promise<void> {
+  await api.patch(`/mail/folders/${id}`, { name }, { params: acc(accountId), ...SLOW })
+}
+
+export async function delete_mail_folder(id: number, accountId?: number): Promise<void> {
+  await api.delete(`/mail/folders/${id}`, { params: acc(accountId), ...SLOW })
 }
 
 export async function download_mail_attachment(id: number, att: MailAttachment): Promise<void> {

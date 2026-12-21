@@ -160,3 +160,21 @@ export async function find_lead_by_chat(transport: string, chatId: string): Prom
     throw err
   }
 }
+
+export type LeadBulkAction = 'move_funnel' | 'move_stage' | 'delete' | 'restore' | 'purge' | 'take' | 'assign'
+
+/** Массовые действия с лидами (21.12.2026): админ; вернуть на этап и взять — ещё руководство. */
+export async function bulk_leads(
+  ids: number[],
+  action: LeadBulkAction,
+  extra: { funnel_id?: number; stage_id?: number; user_id?: number } = {},
+): Promise<{ done: number; failed: { id: number; reason: string }[] }> {
+  const res = await api.post('/leads/bulk', { ids, action, ...extra }, { timeout: 120000 })
+  return { done: res.data?.done ?? 0, failed: Array.isArray(res.data?.failed) ? res.data.failed : [] }
+}
+
+/** Очистить корзину лидов — удалить навсегда все (только админ). */
+export async function empty_leads_trash(): Promise<{ deleted: number; failed: number }> {
+  const res = await api.delete('/leads/trash', { timeout: 120000 })
+  return res.data
+}

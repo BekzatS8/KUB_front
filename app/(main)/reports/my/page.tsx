@@ -10,8 +10,11 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { ArchiveRestore, ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, FileSpreadsheet, Pencil, Plus, Trash2, NotebookPen
+import { ArchiveRestore, ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, FileSpreadsheet, Pencil, Plus, Send, Trash2, NotebookPen
 } from "lucide-react";
+import { ShareReportDialog } from "@/components/reports/share-report-dialog";
+import { getCurrentUser, getRoleCode } from "@/lib/auth";
+import { getMe } from "@/src/api/auth.api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -72,6 +75,24 @@ export default function MyReportsPage() {
   const [purgeTarget, setPurgeTarget] = useState<ManagerReport | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [reordering, setReordering] = useState(false);
+  // Админ: скачать свой отчёт, копировать / передать сотруднику (21.12.2026).
+  const [isAdmin, setIsAdmin] = useState(() => getRoleCode(getCurrentUser()) === "system_admin");
+  const [shareTarget, setShareTarget] = useState<ManagerReport | null>(null);
+  useEffect(() => {
+    getMe().then((me) => setIsAdmin(getRoleCode(me) === "system_admin")).catch(() => {});
+  }, []);
+  const downloadActive = async () => {
+    if (!active) return;
+    try {
+      if ((active.content as ReportTableContent | undefined)?.kind === "note") {
+        saveReportNoteText((active.content as ReportTableContent)?.text || "", active.title);
+      } else {
+        saveReportBlob(await exportMyReportTable(active.id), active.title);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Не удалось скачать отчёт");
+    }
+  };
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -478,6 +499,19 @@ export default function MyReportsPage() {
             ))}
           </div>
 
+          {isAdmin && active && !activeLoading && (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={downloadActive}>
+                <Download className="mr-1.5 h-4 w-4" />
+                Скачать
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShareTarget(active)}>
+                <Send className="mr-1.5 h-4 w-4" />
+                Копировать / передать
+              </Button>
+            </div>
+          )}
+
           <div className="min-w-0">
             {activeLoading || !active ? (
               <Skeleton className="h-64 w-full rounded-lg" />
@@ -505,6 +539,18 @@ export default function MyReportsPage() {
           </div>
         </div>
       )}
+
+      <ShareReportDialog
+        report={shareTarget}
+        onClose={() => setShareTarget(null)}
+        onDone={(mode) => {
+          if (mode === "move" && shareTarget) {
+            setReports((prev) => prev.filter((x) => x.id !== shareTarget.id));
+            setActiveId(null);
+          }
+          loadList();
+        }}
+      />
 
       <Dialog open={!!nameDialog} onOpenChange={(open) => !open && setNameDialog(null)}>
         <DialogContent>
