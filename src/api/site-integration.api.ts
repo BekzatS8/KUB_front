@@ -131,6 +131,17 @@ export async function listSiteLeadRequests(params: { q?: string; page?: number; 
   return res.data as { data: SiteLeadRequest[]; total: number; page: number; size: number }
 }
 
+// Убрать из раздела заявки / вопросы, удалённые на сайте (22.12.2026).
+export async function hideSiteLeadRequests(ids: number[]) {
+  const res = await api.post('/site-tickets/requests/hide', { ids })
+  return res.data as { hidden: number }
+}
+
+export async function hideSiteTickets(ids: number[]) {
+  const res = await api.post('/site-tickets/hide', { ids })
+  return res.data as { hidden: number }
+}
+
 export async function getSiteTicketsNewCount(): Promise<number> {
   const res = await api.get('/site-tickets/count')
   return Number(res.data?.new) || 0
