@@ -50,6 +50,11 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   { prefix: "/whatsapp", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
 ]
 
+// Старая страница-список лидов (/leads) — только админ и руководство (оператор
+// работает в ней отдельно, см. OPERATOR_PREFIXES). Остальным — воронки; карточка
+// лида /leads/:id открыта всем рабочим ролям (замечание 22.12.2026).
+const LEADS_LIST_ROLES = ["system_admin", "admin", "management"]
+
 function matches(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(prefix + "/")
 }
@@ -62,6 +67,7 @@ export function canAccessPath(roleCode: string | undefined, pathname: string): b
   if (roleCode === "legal" && !LEGAL_PREFIXES.some((p) => matches(pathname, p))) {
     return false
   }
+  if (pathname === "/leads" && !LEADS_LIST_ROLES.includes(roleCode)) return false
   for (const r of RESTRICTED) {
     if (matches(pathname, r.prefix)) return r.roles.includes(roleCode)
   }

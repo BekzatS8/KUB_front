@@ -55,7 +55,8 @@ const errText = (e: any, fb: string) => e?.response?.data?.message || e?.message
 
 type Dlg = "funnel" | "assign" | "delete" | "purge" | "empty" | null
 
-export function AdminLeadsList({ funnels }: { funnels: FunnelOption[] }) {
+// canDelete — удалить и корзина только у админа; руководство переносит и передаёт (22.12.2026).
+export function AdminLeadsList({ funnels, canDelete = true }: { funnels: FunnelOption[]; canDelete?: boolean }) {
   const [trash, setTrash] = useState(false)
   const [items, setItems] = useState<LeadRow[]>([])
   const [total, setTotal] = useState(0)
@@ -166,9 +167,11 @@ export function AdminLeadsList({ funnels }: { funnels: FunnelOption[] }) {
             {trash && total > 0 && (
               <Button size="sm" variant="destructive" disabled={busy} onClick={() => setDlg("empty")}>Очистить корзину</Button>
             )}
-            <Button size="sm" variant={trash ? "default" : "outline"} onClick={() => { setTrash((v) => !v); setPage(1) }}>
-              <Trash2 className="mr-1.5 h-4 w-4" />{trash ? "К лидам" : "Корзина"}
-            </Button>
+            {canDelete && (
+              <Button size="sm" variant={trash ? "default" : "outline"} onClick={() => { setTrash((v) => !v); setPage(1) }}>
+                <Trash2 className="mr-1.5 h-4 w-4" />{trash ? "К лидам" : "Корзина"}
+              </Button>
+            )}
             <Button size="icon" variant="outline" className="h-9 w-9" onClick={load} disabled={loading} title="Обновить">
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </Button>
@@ -220,9 +223,11 @@ export function AdminLeadsList({ funnels }: { funnels: FunnelOption[] }) {
                 <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => run("take", "Теперь ваши")}>
                   <Hand className="mr-1.5 h-4 w-4" />Забрать себе
                 </Button>
-                <Button size="sm" variant="outline" className="h-8 text-red-600" disabled={busy} onClick={() => setDlg("delete")}>
-                  <Trash2 className="mr-1.5 h-4 w-4" />Удалить
-                </Button>
+                {canDelete && (
+                  <Button size="sm" variant="outline" className="h-8 text-red-600" disabled={busy} onClick={() => setDlg("delete")}>
+                    <Trash2 className="mr-1.5 h-4 w-4" />Удалить
+                  </Button>
+                )}
               </>
             )}
             {busy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}

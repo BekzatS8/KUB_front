@@ -1490,8 +1490,8 @@ export default function DealsPage() {
               Архив — завершённые «Работа выполнена» (ТЗ п.1.5) */}
           {/* Отказники — лиды, ушедшие на этап отказа: с доски они убираются,
               здесь их берут себе и возвращают в работу. */}
-          {/* Список лидов — только админ; Отказники — админ и руководство (21.12.2026). */}
-          {isAdmin && (
+          {/* Список лидов и Отказники — админ и руководство (21–22.12.2026). */}
+          {(isAdmin || isManagement) && (
             <Button
               variant={viewMode === "leads" ? "default" : "outline"}
               size="sm"
@@ -1738,7 +1738,7 @@ export default function DealsPage() {
       />
 
       {viewMode === "rejected" && (isAdmin || isManagement) && <RejectedLeads />}
-      {viewMode === "leads" && isAdmin && <AdminLeadsList funnels={funnels.map((f) => ({ id: f.id, name: f.name }))} />}
+      {viewMode === "leads" && (isAdmin || isManagement) && <AdminLeadsList funnels={funnels.map((f) => ({ id: f.id, name: f.name }))} canDelete={isAdmin} />}
       {viewMode === null && (
         <Card>
           <CardContent className="space-y-3 p-6">

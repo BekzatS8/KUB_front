@@ -505,8 +505,9 @@ function LeadOwnerRow({ lead, onChanged }: { lead: Lead; onChanged: () => void }
           currentOwnerId={lead.unassigned ? undefined : lead.owner_id}
           open={assignOpen}
           onClose={() => setAssignOpen(false)}
-          // Передав свой лид, сотрудник может перестать его видеть — уводим к списку.
-          onAssigned={canAssign ? onChanged : () => router.push("/leads")}
+          // Передав свой лид, сотрудник может перестать его видеть — уводим к
+          // воронке (список лидов — только админу и руководству, 22.12.2026).
+          onAssigned={canAssign ? onChanged : () => router.push("/deals")}
         />
       )}
     </div>
