@@ -55,7 +55,7 @@ function RichText({ text, mentionNames, mine }: { text: string; mentionNames: st
         }
         if (t.startsWith("@") && names.some((n) => new RegExp(`^${n}$`).test(t))) {
           return (
-            <span key={i} className={cn("rounded px-0.5 font-medium", mine ? "bg-white/20" : "bg-blue-50 text-blue-700")}>
+            <span key={i} className={cn("rounded px-0.5 font-medium", mine ? "bg-[#fff]/20" : "bg-blue-50 text-blue-700")}>
               {t}
             </span>
           );
@@ -155,7 +155,7 @@ function MessageBubbleImpl({
           onClick={() => actions.onJumpTo(msg.reply_to!.id)}
           className={cn(
             "mb-1 block w-full rounded-md border-l-[3px] px-2 py-1 text-left text-xs",
-            mine ? "border-white/70 bg-white/15" : "border-blue-500 bg-blue-50",
+            mine ? "border-white/70 bg-[#fff]/15" : "border-blue-500 bg-blue-50",
           )}
         >
           <span className={cn("block truncate font-semibold", mine ? "text-white" : "text-blue-700")}>

@@ -26,7 +26,7 @@ export default function HomePage() {
       <div className="text-white text-center animate-fade-in">
         <div className="relative">
           <div className="animate-spin rounded-full h-16 w-16 border-4 border-white/30 border-t-white mx-auto mb-6"></div>
-          <div className="absolute inset-0 animate-pulse rounded-full h-16 w-16 bg-white/10 blur-xl"></div>
+          <div className="absolute inset-0 animate-pulse rounded-full h-16 w-16 bg-[#fff]/10 blur-xl"></div>
         </div>
         <p className="text-lg font-medium">Загрузка...</p>
       </div>

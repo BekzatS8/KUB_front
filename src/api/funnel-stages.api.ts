@@ -48,7 +48,7 @@ export async function duplicateFunnelStage(id: number): Promise<FunnelStage> {
 //   branchId — только карточки филиала (фильтр админа «весь филиал»);
 //   q        — поиск лида по названию/телефону, чтобы не листать сотни карточек.
 export interface FunnelBoardParams {
-  owner?: "mine" | "all"
+  owner?: "mine" | "own" | "new" | "all"
   ownerId?: number | null
   branchId?: number | null
   q?: string

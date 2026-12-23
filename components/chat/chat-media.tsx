@@ -222,10 +222,10 @@ export function ImageLightbox({
           </p>
         </div>
         <div className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" title="Скачать" onClick={() => saveFile(att)}>
+          <Button size="icon" variant="ghost" className="text-white hover:bg-[#fff]/10 hover:text-white" title="Скачать" onClick={() => saveFile(att)}>
             <Download className="h-5 w-5" />
           </Button>
-          <Button size="icon" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" title="Закрыть (Esc)" onClick={onClose}>
+          <Button size="icon" variant="ghost" className="text-white hover:bg-[#fff]/10 hover:text-white" title="Закрыть (Esc)" onClick={onClose}>
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -234,7 +234,7 @@ export function ImageLightbox({
         {index > 0 && (
           <button
             type="button"
-            className="absolute left-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            className="absolute left-3 rounded-full bg-[#fff]/10 p-2 text-white hover:bg-[#fff]/20"
             onClick={(e) => { e.stopPropagation(); onIndex(index - 1); }}
             title="Предыдущее"
           >
@@ -249,7 +249,7 @@ export function ImageLightbox({
         {index < images.length - 1 && (
           <button
             type="button"
-            className="absolute right-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            className="absolute right-3 rounded-full bg-[#fff]/10 p-2 text-white hover:bg-[#fff]/20"
             onClick={(e) => { e.stopPropagation(); onIndex(index + 1); }}
             title="Следующее"
           >

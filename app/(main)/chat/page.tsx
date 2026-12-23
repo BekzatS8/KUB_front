@@ -876,7 +876,7 @@ export default function ChatPage() {
 
       {/* ===== переписка ===== */}
       <section
-        className={cn("relative min-h-0 min-w-0 flex-1 flex-col bg-[#eef2f7] md:flex", selectedId ? "flex" : "hidden")}
+        className={cn("relative min-h-0 min-w-0 flex-1 flex-col bg-[#eef2f7] dark:bg-background md:flex", selectedId ? "flex" : "hidden")}
         onDragOver={(e) => { if (selected && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
         onDrop={(e) => {

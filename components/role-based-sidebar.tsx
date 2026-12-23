@@ -18,6 +18,7 @@ import {
   Globe,
   HardDrive,
   LogOut,
+  Handshake,
   Mail,
   MessageCircle,
   MessageSquare,
@@ -108,8 +109,13 @@ const MENU: NavEntry[] = [
     // сам отдаёт только воронки отдела (funnel_service.List), а админу — все,
     // поэтому список ролей здесь не нужен: хватает funnels.view, которого нет
     // только у кадров и юристов (обратная связь 14.07.2026).
-    type: "item", title: "Лиды", href: "/deals", icon: Target,
+    type: "item", title: "Лиды", href: "/leads", icon: Target,
     permission: "funnels.view",
+  },
+  {
+    // Сделки — отдельный раздел (ТЗ «Доработки Ziperion» п.1).
+    type: "item", title: "Сделки", href: "/deals", icon: Handshake,
+    permission: "deals.view",
   },
   {
     // Оператор колл-центра работает со списком лидов без воронок отделов:
@@ -130,10 +136,10 @@ const MENU: NavEntry[] = [
   },
   {
     // Обращения клиентов из личного кабинета сайта kubvisa.kz (07.12.2026).
-    // Только руководство и админ (17.12.2026).
+    // Только админ (ТЗ «Доработки Ziperion» п.6).
     type: "item", title: "Обращения с сайта", href: "/site-tickets", icon: Globe,
     permission: "clients.view",
-    roles: ["admin", "management"],
+    roles: ["admin"],
   },
   {
     type: "item", title: "Документы", href: "/documents", icon: FileText,
@@ -152,7 +158,7 @@ const MENU: NavEntry[] = [
   // (ТЗ «доработки CRM КУБ», п.1–2): администратор, руководство, отдел кадров.
   {
     type: "item", title: "Сотрудники", href: "/employees", icon: IdCard,
-    roles: ["admin", "management", "hr", "legal"],
+    roles: ["admin", "hr", "legal"],
   },
   // Учётные записи CRM для отдела кадров (просмотр и блокировка).
   {
@@ -165,14 +171,6 @@ const MENU: NavEntry[] = [
     permission: "users.view",
     roles: ["hr"],
     disabled: true,
-  },
-  // Пользователи for management (not admin — in Settings group; not hr — uses
-  // Сотрудники). Юрист доступа к пользователям больше не имеет (обратная связь
-  // 20.07.2026).
-  {
-    type: "item", title: "Пользователи", href: "/users", icon: UserCheck,
-    permission: "users.view",
-    roles: ["management"],
   },
   {
     type: "item", title: "Чат", href: "/chat", icon: MessageSquare,
@@ -414,7 +412,7 @@ export function RoleBasedSidebar({
 
   // Обращения с сайта, ждущие ответа: при входе, раз в 2 минуты и после
   // ответа в разделе «Обращения с сайта».
-  const canSiteTickets = ["admin", "management"].includes(roleCodeFromUser(user));
+  const canSiteTickets = roleCodeFromUser(user) === "admin";
   useEffect(() => {
     if (!user?.id || !canSiteTickets) return;
     let cancelled = false;

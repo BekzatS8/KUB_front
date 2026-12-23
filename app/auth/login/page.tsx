@@ -19,12 +19,16 @@ import { Lock, User, AlertCircle, Info, RefreshCw, ShieldCheck } from "lucide-re
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthMessage } from "@/hooks/useAuthMessage";
+import { cn } from "@/lib/utils";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  // Ошибка у полей: логин с паролем или код с картинки (ТЗ «Доработки
+  // Ziperion» п.5). Прочие (сеть, отключённая запись) — общей строкой сверху.
+  const [fieldError, setFieldError] = useState<{ field: "credentials" | "captcha"; text: string } | null>(null);
   const router = useRouter();
   const { message: authMessage, clearMessage } = useAuthMessage();
   // Капча на вход — защита от подбора пароля ботами.
@@ -55,6 +59,7 @@ export default function LoginPage() {
     e.preventDefault();
     setIsLoading(true);
     setError("");
+    setFieldError(null);
 
     try {
       const { login } = await import("@/src/api/auth.api");
@@ -62,13 +67,33 @@ export default function LoginPage() {
       await login({ email, password, captcha_id: captcha?.captcha_id, captcha_answer: captchaAnswer });
       router.push("/dashboard");
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || "Произошла ошибка при входе в систему");
+      const status = err?.response?.status;
+      const code = err?.response?.data?.error_code;
+      if (code === "captcha_invalid") {
+        setFieldError({ field: "captcha", text: "Неверный код с картинки. Введите код повторно" });
+      } else if (code === "captcha_expired") {
+        setFieldError({ field: "captcha", text: "Срок действия кода истёк. Введите код с новой картинки" });
+      } else if (status === 401) {
+        setFieldError({ field: "credentials", text: "Неверный логин или пароль. Проверьте введённые данные" });
+      } else {
+        setError(err?.response?.data?.message || err?.message || "Произошла ошибка при входе в систему");
+      }
       // капча одноразовая — после любой неудачной попытки нужна новая
-      loadCaptcha();
+      await loadCaptcha();
     } finally {
       setIsLoading(false);
     }
   };
+
+  const badCredentials = fieldError?.field === "credentials";
+  const badCaptcha = fieldError?.field === "captcha";
+  const badField = "border-red-500 bg-red-50 focus:border-red-500 focus:ring-red-200";
+  const fieldErrorText = fieldError && (
+    <p id="login_error" role="alert" className="flex items-start gap-1.5 text-sm text-red-600">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      {fieldError.text}
+    </p>
+  );
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center p-4">
@@ -123,7 +148,9 @@ export default function LoginPage() {
                   placeholder="manager@kubcrm.kz"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="pl-10 border-gray-300 focus:border-gray-900 focus:scale-[1.03] border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200"
+                  aria-invalid={badCredentials}
+                  aria-describedby={badCredentials ? "login_error" : undefined}
+                  className={cn("pl-10 border-gray-300 focus:border-gray-900 focus:scale-[1.03] border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200", badCredentials && badField)}
                   required
                   disabled={isLoading}
                 />
@@ -144,11 +171,14 @@ export default function LoginPage() {
                   placeholder="Введите пароль"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pl-10 border-gray-300 focus:border-gray-900 focus:scale-[1.03] border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200"
+                  aria-invalid={badCredentials}
+                  aria-describedby={badCredentials ? "login_error" : undefined}
+                  className={cn("pl-10 border-gray-300 focus:border-gray-900 focus:scale-[1.03] border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200", badCredentials && badField)}
                   required
                   disabled={isLoading}
                 />
               </div>
+              {badCredentials && fieldErrorText}
             </div>
 
             {captcha?.enabled && (
@@ -180,11 +210,14 @@ export default function LoginPage() {
                     placeholder="Цифры с картинки"
                     value={captchaAnswer}
                     onChange={(e) => setCaptchaAnswer(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    className="pl-10 border-gray-300 focus:border-gray-900 border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200"
+                    aria-invalid={badCaptcha}
+                    aria-describedby={badCaptcha ? "login_error" : undefined}
+                    className={cn("pl-10 border-gray-300 focus:border-gray-900 border-2 focus:ring-2 focus:ring-primary/30 transition-all duration-200", badCaptcha && badField)}
                     required
                     disabled={isLoading}
                   />
                 </div>
+                {badCaptcha && fieldErrorText}
               </div>
             )}
 

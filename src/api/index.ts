@@ -242,7 +242,9 @@ api.interceptors.response.use(
     const originalRequest = error?.config;
 
     // Handle 401 Unauthorized errors
-    if (status === 401 && originalRequest && !originalRequest._retry) {
+    // Вход не повторяем: 401 здесь — неверный пароль. Повтор уходил с уже
+    // использованным кодом с картинки, и ошибка пароля превращалась в ошибку кода.
+    if (status === 401 && originalRequest && !originalRequest._retry && originalRequest.url !== '/auth/login') {
       // Prevent recursive refresh if the refresh call itself fails
       if (originalRequest.url === '/auth/refresh') {
         console.log("Refresh endpoint failed - logging out...");

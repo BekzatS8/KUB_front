@@ -444,12 +444,11 @@ export default function TasksPage() {
   const [canWrite, setCanWrite] = useState(false)
 
   // Check if user has elevated role (leadership, control, system_admin)
-  // Руководство, ОКК и админ видят задачи нескольких филиалов — им нужен
-  // фильтр по филиалу. getRoleCode отдаёт «management»/«quality_control», а
-  // старая проверка ждала «leadership»/«control» — фильтр видел только админ.
+  // ОКК и админ видят задачи нескольких филиалов — им нужен фильтр по филиалу.
+  // Руководству доступен только свой филиал (ТЗ «Доработки Ziperion» п.7).
   const isElevatedRole = () => {
     const roleCode = getRoleCode(user) || getRoleCode(currentUser);
-    return roleCode === 'management' || roleCode === 'quality_control' || roleCode === 'system_admin';
+    return roleCode === 'quality_control' || roleCode === 'system_admin';
   };
 
   // Dialog states

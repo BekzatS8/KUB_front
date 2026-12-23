@@ -16,17 +16,15 @@ import type { FunnelStage } from "@/src/models/funnel-stages.model"
 
 export type FunnelOption = { id: number; name: string }
 
-export const workStage = (s: FunnelStage) => s.is_active !== false && !s.is_rejection && s.type !== "lost"
-
 /** Воронка и этап: для «Перенести в воронку» и «Вернуть на этап». */
-export function FunnelStageDialog({ open, title, description, funnels, fixedFunnelId, onlyWorkStages, busy, onClose, onSubmit }: {
+export function FunnelStageDialog({ open, title, description, funnels, initialFunnelId, submitLabel = "Применить", busy, onClose, onSubmit }: {
   open: boolean
   title: string
   description?: string
   funnels: FunnelOption[]
-  /** Воронка задана (вернуть на этап своей воронки) — выбираем только этап. */
-  fixedFunnelId?: number
-  onlyWorkStages?: boolean
+  /** Воронка, выбранная сразу (фильтр списка). */
+  initialFunnelId?: number
+  submitLabel?: string
   busy?: boolean
   onClose: () => void
   onSubmit: (funnelId: number, stageId: number) => void
@@ -37,18 +35,19 @@ export function FunnelStageDialog({ open, title, description, funnels, fixedFunn
 
   useEffect(() => {
     if (!open) return
-    setFunnelId(fixedFunnelId ? String(fixedFunnelId) : "")
+    setFunnelId(initialFunnelId ? String(initialFunnelId) : funnels.length === 1 ? String(funnels[0].id) : "")
     setStageId("")
-  }, [open, fixedFunnelId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFunnelId])
 
   useEffect(() => {
     setStages(null)
     setStageId("")
     if (!funnelId) return
     listFunnelStages(Number(funnelId))
-      .then((list) => setStages((list || []).filter((s) => (onlyWorkStages ? workStage(s) : s.is_active !== false))))
+      .then((list) => setStages((list || []).filter((s) => s.is_active !== false)))
       .catch(() => setStages([]))
-  }, [funnelId, onlyWorkStages])
+  }, [funnelId])
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
@@ -58,15 +57,13 @@ export function FunnelStageDialog({ open, title, description, funnels, fixedFunn
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <div className="space-y-3">
-          {!fixedFunnelId && (
-            <div className="space-y-1.5">
-              <Label>Воронка</Label>
-              <CustomSelect
-                value={funnelId} onChange={setFunnelId} placeholder="Выберите воронку"
-                options={funnels.map((f) => ({ value: String(f.id), label: f.name }))}
-              />
-            </div>
-          )}
+          <div className="space-y-1.5">
+            <Label>Воронка</Label>
+            <CustomSelect
+              value={funnelId} onChange={setFunnelId} placeholder="Выберите воронку"
+              options={funnels.map((f) => ({ value: String(f.id), label: f.name }))}
+            />
+          </div>
           <div className="space-y-1.5">
             <Label>Этап</Label>
             <CustomSelect
@@ -79,7 +76,7 @@ export function FunnelStageDialog({ open, title, description, funnels, fixedFunn
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>Отмена</Button>
           <Button disabled={busy || !funnelId || !stageId} onClick={() => onSubmit(Number(funnelId), Number(stageId))}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Применить
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -128,7 +125,7 @@ export function AssignManagerDialog({ open, count, busy, onClose, onSubmit }: {
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>Отмена</Button>
           <Button disabled={busy || !userId} onClick={() => onSubmit(Number(userId))}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Передать
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Передать ({count})
           </Button>
         </DialogFooter>
       </DialogContent>

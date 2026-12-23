@@ -76,6 +76,7 @@ import { AnketaLinkDialog } from "@/components/site/anketa-link-dialog";
 import { getCurrentUser, setCurrentUser, hasPermission, getRoleCode } from "@/lib/auth";
 import { ArchiveFilter, ArchiveFilterValue } from "@/components/ui/archive-filter";
 import { CollapsibleFilter } from "@/components/ui/collapsible-filter";
+import { getBranchOptions } from "@/src/api/branches.api";
 import * as ClientAPI from "@/src/api/clients.api";
 import * as AuthAPI from "@/src/api/auth.api";
 import * as FeedAPI from "@/src/api/feed.api";
@@ -425,6 +426,12 @@ export default function ClientsPage() {
   const [clientTypeFilter, setClientTypeFilter] = useState("");
   const [hasDealsFilter, setHasDealsFilter] = useState("");
   const [dealStatusGroupFilter, setDealStatusGroupFilter] = useState("all");
+  // Филиал: база клиентов общая, фильтр «Все филиалы / Алматы / Шымкент».
+  const [branchFilter, setBranchFilter] = useState("");
+  const [branchOptions, setBranchOptions] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    getBranchOptions().then(setBranchOptions).catch(() => {});
+  }, []);
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilterValue>("active");
   const [sortBy, setSortBy] = useState("created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
@@ -602,6 +609,7 @@ export default function ClientsPage() {
   useEffect(() => {
     setHasDealsFilter(searchParams.get('has_deals') || '');
     setDealStatusGroupFilter(searchParams.get('deal_status_group') || 'all');
+    setBranchFilter(searchParams.get('branch_id') || '');
     setSortBy(searchParams.get('sort_by') || 'created_at');
     setSortOrder((searchParams.get('order') as 'asc' | 'desc') || 'desc');
   }, [searchParams]);
@@ -614,6 +622,7 @@ export default function ClientsPage() {
     if (clientTypeFilter) params.set('client_type', clientTypeFilter);
     if (hasDealsFilter) params.set('has_deals', hasDealsFilter);
     if (dealStatusGroupFilter !== 'all') params.set('deal_status_group', dealStatusGroupFilter);
+    if (branchFilter) params.set('branch_id', branchFilter);
     if (archiveFilter !== 'active') params.set('archive', archiveFilter);
     params.set('sort_by', sortBy);
     params.set('order', sortOrder);
@@ -626,6 +635,7 @@ export default function ClientsPage() {
     setClientTypeFilter('');
     setHasDealsFilter('');
     setDealStatusGroupFilter('all');
+    setBranchFilter('');
     setSortBy('created_at');
     setSortOrder('desc');
     setArchiveFilter('active');
@@ -639,7 +649,7 @@ export default function ClientsPage() {
       params.set('page', '1');
       router.push(`${pathname}?${params.toString()}`);
     }
-  }, [clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, archiveFilter, sortBy, sortOrder]);
+  }, [clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, branchFilter, archiveFilter, sortBy, sortOrder]);
 
   const { toast } = useToast();
   // Remove useMemo - get fresh user data every time
@@ -713,6 +723,7 @@ export default function ClientsPage() {
       if (clientTypeFilter) params.client_type = clientTypeFilter;
       if (hasDealsFilter) params.has_deals = hasDealsFilter;
       if (dealStatusGroupFilter !== 'all') params.deal_status_group = dealStatusGroupFilter;
+      if (branchFilter) params.branch_id = branchFilter;
       if (archiveFilter !== "active") params.archive = archiveFilter;
       params.sort_by = sortBy;
       params.order = sortOrder;
@@ -781,12 +792,12 @@ export default function ClientsPage() {
     if (user) {
       fetchClients();
     }
-  }, [clientView, currentPage, clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, archiveFilter, sortBy, sortOrder]); // Remove user from deps - we get fresh data in fetchClients
+  }, [clientView, currentPage, clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, branchFilter, archiveFilter, sortBy, sortOrder]); // Remove user from deps - we get fresh data in fetchClients
 
   // Update URL when filters change
   useEffect(() => {
     updateURL();
-  }, [clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, archiveFilter, sortBy, sortOrder]);
+  }, [clientTypeFilter, hasDealsFilter, dealStatusGroupFilter, branchFilter, archiveFilter, sortBy, sortOrder]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -1558,7 +1569,7 @@ export default function ClientsPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6 animate-fade-in">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-slate-900 to-slate-700 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-bold text-slate-900">
             {clientView === "my" ? "Мои клиенты" : "Клиенты"}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
@@ -1709,6 +1720,19 @@ export default function ClientsPage() {
                     ]}
                   />
                 </div>
+                {branchOptions.length > 1 && (
+                  <div className="w-48 overflow-visible">
+                    <CustomSelect
+                      value={branchFilter}
+                      onChange={setBranchFilter}
+                      placeholder="Филиал"
+                      options={[
+                        { value: "", label: "Все филиалы" },
+                        ...branchOptions.map((b) => ({ value: String(b.id), label: b.name })),
+                      ]}
+                    />
+                  </div>
+                )}
                 <Button
                   variant={clientView === "all" ? "secondary" : "outline"}
                   onClick={() => setClientView("all")}

@@ -87,7 +87,8 @@ function CalendarInner() {
   const router = useRouter();
   const params = useSearchParams();
   const { id: myId, roleCode } = useMe();
-  const seesAll = ["system_admin", "management", "quality_control"].includes(roleCode);
+  // Руководство — только свой филиал (ТЗ «Доработки Ziperion» п.7).
+  const seesAll = ["system_admin", "quality_control"].includes(roleCode);
   const readOnly = roleCode === "quality_control";
   // Ответственного выбирает любой сотрудник — можно передать встречу коллеге
   // (замечание 03.12.2026).

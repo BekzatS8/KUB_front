@@ -48,6 +48,7 @@ export interface FunnelBoardDeal {
   owner_id: number
   owner_name: string
   branch_id?: number | null
+  branch_name?: string
   amount: number
   currency: string
   status: string

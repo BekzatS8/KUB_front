@@ -385,7 +385,7 @@ function MailBody({ message, showImages }: { message: MailMessage; showImages: b
     const img = showImages ? "data: cid: https: http:" : "data: cid:";
     return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:;">
-<base target="_blank"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;word-wrap:break-word;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}</style>
+<base target="_blank"><style>html{background:#fff;color-scheme:light}body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;word-wrap:break-word;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}</style>
 </head><body>${message.body_html}</body></html>`;
   }, [message.body_html, showImages]);
 

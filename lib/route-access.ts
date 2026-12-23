@@ -21,9 +21,9 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   // Лента — только у администратора и руководства, как и пункт меню. Менеджеры
   // попадали в неё через колокольчик (замечание 08.12.2026).
   { prefix: "/feed", roles: ["system_admin", "admin", "management"] },
-  // Сотрудники и зарплаты — администратор, руководство, отдел кадров (п.1),
-  // офис-менеджер (04.12.2026)
-  { prefix: "/employees", roles: ["system_admin", "admin", "management", "hr", "legal"] },
+  // Сотрудники и зарплаты — администратор, отдел кадров (п.1), офис-менеджер
+  // (04.12.2026). Руководству закрыто (ТЗ «Доработки Ziperion» п.6).
+  { prefix: "/employees", roles: ["system_admin", "admin", "hr", "legal"] },
   // Мессенджер VISARIO — не для визового отдела и МОП (замечание 30.11.2026)
   { prefix: "/whatsapp-child", roles: ["system_admin", "admin", "management", "quality_control", "partner", "legal", "operator"] },
 
@@ -33,10 +33,10 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   { prefix: "/analytics", roles: ["system_admin", "admin", "management", "quality_control"] },
   // Отчёты сотрудников — как пункт меню (сопровождению — отчёты коллег по отделу).
   { prefix: "/reports/team", roles: ["system_admin", "admin", "management", "quality_control", "visa"] },
-  // Обращения с сайта — право clients.view (нет у кадров).
-  { prefix: "/site-tickets", roles: ["system_admin", "admin", "management"] },
-  // Пользователи — админ (в «Настройках»), руководство и отдел кадров.
-  { prefix: "/users", roles: ["system_admin", "admin", "management", "hr"] },
+  // Обращения с сайта — только администратор.
+  { prefix: "/site-tickets", roles: ["system_admin", "admin"] },
+  // Пользователи — админ (в «Настройках») и отдел кадров.
+  { prefix: "/users", roles: ["system_admin", "admin", "hr"] },
   // Настройки, филиалы и роли — только администратор.
   { prefix: "/settings", roles: ["system_admin", "admin"] },
   { prefix: "/branches", roles: ["system_admin", "admin"] },
@@ -50,11 +50,6 @@ const RESTRICTED: { prefix: string; roles: string[] }[] = [
   { prefix: "/whatsapp", roles: ["system_admin", "admin", "management", "quality_control", "sales", "visa", "partner", "legal"] },
 ]
 
-// Старая страница-список лидов (/leads) — только админ и руководство (оператор
-// работает в ней отдельно, см. OPERATOR_PREFIXES). Остальным — воронки; карточка
-// лида /leads/:id открыта всем рабочим ролям (замечание 22.12.2026).
-const LEADS_LIST_ROLES = ["system_admin", "admin", "management"]
-
 function matches(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(prefix + "/")
 }
@@ -67,7 +62,6 @@ export function canAccessPath(roleCode: string | undefined, pathname: string): b
   if (roleCode === "legal" && !LEGAL_PREFIXES.some((p) => matches(pathname, p))) {
     return false
   }
-  if (pathname === "/leads" && !LEADS_LIST_ROLES.includes(roleCode)) return false
   for (const r of RESTRICTED) {
     if (matches(pathname, r.prefix)) return r.roles.includes(roleCode)
   }

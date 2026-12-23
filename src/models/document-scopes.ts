@@ -32,7 +32,6 @@ export function departmentScopeLabel(scope: string): string {
 export function departmentScopesForRole(roleCode?: string | null): DocumentDepartmentScope[] {
   switch (roleCode) {
     case 'system_admin':
-    case 'management':
       return DEPARTMENT_SCOPES.map((d) => d.scope)
     case 'sales':
       return ['sales']
@@ -46,6 +45,7 @@ export function departmentScopesForRole(roleCode?: string | null): DocumentDepar
       return ['legal']
     case 'quality_control':
       return ['quality_control']
+    // Руководство — только документы клиентов на подписание (ТЗ «Доработки Ziperion» п.7).
     default:
       return []
   }

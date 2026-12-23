@@ -1,8 +1,13 @@
 import type { Config } from 'tailwindcss'
 
+const night = require('./lib/night-palette')
+
 // all in fixtures is set to tailwind v3 as interims solutions
 
 const config: Config = {
+  darkMode: 'class',
+  // Класс dark ставится на <html> из кода — без этого правила .dark выпадают из сборки.
+  safelist: ['dark'],
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -11,6 +16,12 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // Оттенки, которые в ночном режиме меняются (lib/night-palette.js)
+      backgroundColor: night.colors.bg,
+      gradientColorStops: night.colors.bg,
+      textColor: night.colors.text,
+      borderColor: night.colors.border,
+      ringColor: night.colors.border,
       colors: {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
@@ -134,6 +145,6 @@ const config: Config = {
       },
     },
   },
-  plugins: [require('tailwindcss-animate')],
+  plugins: [require('tailwindcss-animate'), night.plugin],
 }
 export default config

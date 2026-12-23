@@ -49,7 +49,7 @@ export default function DashboardPage() {
         // оператор колл-центра) попадали на «Лиды» и видели «Нет доступа».
         router.push(getLandingRoute({ role_id: tokenRoleId }));
       } else {
-        router.push("/deals");
+        router.push("/leads");
       }
       setIsLoading(false);
     };

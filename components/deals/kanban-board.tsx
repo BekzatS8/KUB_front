@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { sourceLabel } from "@/lib/lead-view";
 import { Building2, User, RefreshCw, Pencil, Archive, Trash2, MessageCircle, UserPlus, Hand } from "lucide-react";
 import type { FunnelStage } from "@/src/models/funnel-stages.model";
 import * as FunnelStagesAPI from "@/src/api/funnel-stages.api";
@@ -56,13 +57,6 @@ const LEAD_STATUS_LABELS: Record<string, string> = {
   in_progress: "Лид в работе",
   confirmed: "Лид подтверждён",
   cancelled: "Отказ",
-};
-
-const LEAD_SOURCE_LABELS: Record<string, string> = {
-  whatsapp: "WhatsApp",
-  telegram: "Telegram",
-  instagram: "Instagram",
-  website: "Сайт",
 };
 
 const STATUS_CLASSNAMES: Record<string, string> = {
@@ -235,7 +229,7 @@ function DealCard({
             {deal.phone && <span className="truncate">+{deal.phone}</span>}
             {deal.source && (
               <span className="shrink-0 text-gray-400">
-                {LEAD_SOURCE_LABELS[deal.source] || deal.source}
+                {sourceLabel(deal.source)}
               </span>
             )}
           </>
@@ -245,6 +239,10 @@ function DealCard({
           </span>
         )}
         <span className="ml-auto shrink-0 font-mono text-gray-400">#{deal.id}</span>
+      </div>
+      <div className="flex items-center gap-1.5 text-[11px] leading-4 text-gray-400">
+        <span className="shrink-0">{new Date(deal.created_at).toLocaleDateString("ru-RU")}</span>
+        {deal.branch_name && <span className="truncate">{deal.branch_name}</span>}
       </div>
       {deal.owner_name ? (
         <div className="mt-0.5 flex items-center gap-1 text-[11px] leading-4 text-gray-500">
@@ -398,7 +396,7 @@ interface KanbanBoardProps extends DealActions {
   refreshKey?: number;
   // Фильтры доски (обратная связь заказчика 17.09.2026): режим владельца,
   // конкретный менеджер и поиск лида.
-  owner?: "mine" | "all";
+  owner?: "mine" | "own" | "new" | "all";
   ownerId?: number | null;
   branchId?: number | null;
   query?: string;

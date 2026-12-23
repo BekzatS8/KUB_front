@@ -162,7 +162,7 @@ export function getLandingRoute(user?: any): string {
       return '/leads' // колл-центр работает со списком лидов, без воронок
     default:
       // sales / visa / partner / quality_control — все с доступом в Лиды
-      return '/deals'
+      return '/leads'
   }
 }
 
@@ -173,7 +173,7 @@ export function getLogoRoute(roleCode?: string): string {
   if (role === 'hr' || role === 'legal' || role === 'operator') {
     return getLandingRoute({ role })
   }
-  return '/deals'
+  return '/leads'
 }
 
 // Функция для проверки прав доступа

@@ -50,7 +50,6 @@ import { listDocumentTypes } from "@/src/api/documents.api"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import Link from "next/link"
-import { Toaster } from "@/components/ui/sonner"
 
 const EVENT_TYPE_LABELS: Record<FeedEventType, string> = {
   pending_create_lead: "Создание лида",
@@ -1200,7 +1199,6 @@ export default function FeedPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Toaster />
     </>
   )
 }

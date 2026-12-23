@@ -6,6 +6,7 @@ import {
   type ThemeProviderProps,
 } from "next-themes";
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { setAuthToken } from "@/src/api/index";
 
 export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
@@ -21,5 +22,11 @@ export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
     }
   }, []);
 
-  return <NextThemesProvider {...props}>{children}</NextThemesProvider>;
+  // Страницы входа — всегда светлые: до входа неизвестно, чей это выбор.
+  const pathname = usePathname() || "";
+  return (
+    <NextThemesProvider {...props} forcedTheme={pathname.startsWith("/auth") ? "light" : undefined}>
+      {children}
+    </NextThemesProvider>
+  );
 }

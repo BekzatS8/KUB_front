@@ -11,6 +11,7 @@ import { NotificationSounds } from "@/components/notification-sounds";
 import { FeedBell } from "@/components/feed-bell";
 import { getLogoRoute } from "@/lib/auth";
 import { useRoleCode } from "@/lib/use-role-code";
+import { useApplySavedTheme } from "@/hooks/useNightMode";
 import { canAccessPath } from "@/lib/route-access";
 import { ShieldX } from "lucide-react";
 
@@ -24,6 +25,7 @@ export default function MainLayout({
   // Чат и почта занимают всю высоту: прокручиваются их колонки, а не страница.
   const isChatPage = pathname === "/chat" || pathname === "/mail";
   const roleCode = useRoleCode();
+  useApplySavedTheme();
 
   // Закрываем мобильное меню при переходе на другую страницу.
   useEffect(() => {

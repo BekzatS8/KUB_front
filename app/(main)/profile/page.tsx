@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { useNightMode } from "@/hooks/useNightMode";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -50,6 +52,7 @@ const initials = (user?: Partial<User> | null) => {
 };
 
 export default function ProfilePage() {
+  const { night, setNight } = useNightMode();
   const [user, setUser] = useState<User | null>(null);
   const [form, setForm] = useState<ProfileForm | null>(null);
   const [loading, setLoading] = useState(true);
@@ -278,6 +281,16 @@ export default function ProfilePage() {
               <Readonly label="Филиал" value={user.branch?.name || "—"} />
               <Readonly label="Должность" value={user.position || "—"} />
               <Readonly label="Статус" value={user.is_active ? "Активен" : "Неактивен"} />
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+              <Label htmlFor="night_mode" className="cursor-pointer text-sm font-medium text-slate-900">Ночной режим</Label>
+              <Switch
+                id="night_mode"
+                checked={night}
+                onCheckedChange={(on) => {
+                  setNight(on).catch(() => toast({ variant: "destructive", title: "Не удалось запомнить ночной режим" }));
+                }}
+              />
             </div>
           </CardContent>
         </Card>

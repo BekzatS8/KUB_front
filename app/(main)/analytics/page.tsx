@@ -29,8 +29,8 @@ const C = {
   deals: "#f47230",   // оранжевый
   won: "#00b894",     // бирюзовый
   calls: "#6a4ce2",   // фиолетовый
-  grid: "#e2e8f0",
-  axis: "#94a3b8",
+  grid: "rgb(var(--k-border-slate-200))",
+  axis: "rgb(var(--k-text-slate-400))",
 };
 
 // ── форматирование ──────────────────────────────────────────────────────
@@ -453,11 +453,16 @@ export default function AnalyticsPage() {
             </div>
           )}
           <Filter className="hidden h-4 w-4 text-slate-400 sm:block" />
-          <CustomSelect
-            value={branchId} triggerClassName={selectCls}
-            onChange={(v) => { setBranchId(v); setUserId(""); }}
-            options={[{ value: "", label: "Все филиалы" }, ...(options?.branches ?? []).map((b) => ({ value: String(b.id), label: b.name }))]}
-          />
+          {/* Руководству сервер отдаёт только свой филиал — выбирать нечего. */}
+          {(options?.branches ?? []).length === 1 ? (
+            <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700">{options!.branches[0].name}</span>
+          ) : (
+            <CustomSelect
+              value={branchId} triggerClassName={selectCls}
+              onChange={(v) => { setBranchId(v); setUserId(""); }}
+              options={[{ value: "", label: "Все филиалы" }, ...(options?.branches ?? []).map((b) => ({ value: String(b.id), label: b.name }))]}
+            />
+          )}
           <CustomSelect value={userId} triggerClassName={cn(selectCls, "min-w-[190px]")} dropdownWidth={300} onChange={setUserId} options={userOptions} />
           <CustomSelect
             value={funnelId} triggerClassName={selectCls} onChange={setFunnelId}
@@ -548,7 +553,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid stroke={C.grid} vertical={false} />
                         <XAxis dataKey="label" tick={{ fontSize: 11, fill: C.axis }} tickLine={false} axisLine={false} minTickGap={16} />
                         <YAxis tick={{ fontSize: 11, fill: C.axis }} tickLine={false} axisLine={false} tickFormatter={(v) => moneyShort(v).replace(" ₸", "")} width={60} />
-                        <Tooltip cursor={{ fill: "#f1f5f9" }} content={<ChartTip group={data.group} format={money} />} />
+                        <Tooltip cursor={{ fill: "rgb(var(--k-bg-slate-100))" }} content={<ChartTip group={data.group} format={money} />} />
                         <Bar dataKey="won_amount" name="Выручка" fill={C.won} radius={[4, 4, 0, 0]} maxBarSize={36} />
                       </BarChart>
                     ) : (
@@ -556,7 +561,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid stroke={C.grid} vertical={false} />
                         <XAxis dataKey="label" tick={{ fontSize: 11, fill: C.axis }} tickLine={false} axisLine={false} minTickGap={16} />
                         <YAxis tick={{ fontSize: 11, fill: C.axis }} tickLine={false} axisLine={false} allowDecimals={false} />
-                        <Tooltip cursor={{ fill: "#f1f5f9" }} content={<ChartTip group={data.group} />} />
+                        <Tooltip cursor={{ fill: "rgb(var(--k-bg-slate-100))" }} content={<ChartTip group={data.group} />} />
                         <Bar dataKey="calls" name="Звонки" fill={C.calls} radius={[4, 4, 0, 0]} maxBarSize={36} />
                       </BarChart>
                     )}
@@ -693,7 +698,7 @@ export default function AnalyticsPage() {
                           {row.map((n, h) => (
                             <div key={h} className="aspect-square rounded-[3px]"
                               title={`${WEEKDAYS[d]}, ${pad(h)}:00–${pad(h)}:59 — лидов: ${n}`}
-                              style={{ background: n ? `rgba(37,125,224,${0.12 + 0.88 * (n / heatMax)})` : "#f1f5f9" }} />
+                              style={{ background: n ? `rgba(37,125,224,${0.12 + 0.88 * (n / heatMax)})` : "rgb(var(--k-bg-slate-100))" }} />
                           ))}
                         </div>
                       ))}

@@ -404,8 +404,8 @@ export default function DocumentsPage() {
     const isQC = roleCode === 'quality_control'
     // Загрузка своих документов/отчётов доступна каждому отделу в свой scope
     // (ТЗ п.2.1/3); у КК создание уходит на одобрение через Ленту
-    // «Загрузить документ» — только админ и руководство (замечания 13.12.2026).
-    const canUploadOwn = ['management', 'system_admin'].includes(roleCode || '')
+    // «Загрузить документ» — в разделы отделов, их видит только админ.
+    const canUploadOwn = roleCode === 'system_admin'
 
     // Разделы документов (ТЗ п.2.1): «Документы отдела» — общие файлы отдела
     // (шаблоны, прайсы, регламенты), «Документы клиентов» — договоры по сделкам
@@ -436,7 +436,7 @@ export default function DocumentsPage() {
     // недоступна — сервер вернул бы 403. Считаем раздел, а не правим состояние
     // эффектом: пока роль не загрузилась, showsClientDocs === false, и эффект
     // сбросил бы выбор всем ещё до того, как роль стала известна.
-    const effectiveSection: 'department' | 'client' = showsClientDocs ? docSection : 'department'
+    const effectiveSection: 'department' | 'client' = showsClientDocs ? (availableDeptScopes.length ? docSection : 'client') : 'department'
 
     // Итоговый scope для запроса: сервер сам проверит, что он разрешён роли.
     const departmentScope = effectiveSection === 'client' ? 'deal' : deptScope
@@ -1338,14 +1338,14 @@ export default function DocumentsPage() {
                 <div>
                     <h1 className="text-3xl font-bold text-gray-900">
                         {effectiveSection === 'client'
-                            ? 'Документы клиентов'
+                            ? (roleCode === 'management' ? 'Документы на подписание' : 'Документы клиентов')
                             : deptScope
                                 ? `Документы — ${departmentScopeLabel(deptScope)}`
                                 : 'Документы'}
                     </h1>
                     <p className="text-gray-600">
                         {effectiveSection === 'client'
-                            ? 'Договоры и расписки по клиентам и сделкам'
+                            ? (roleCode === 'management' ? 'Документы клиентов вашего филиала, которые проверяют и подписывают' : 'Договоры и расписки по клиентам и сделкам')
                             : 'Общие документы отдела: шаблоны, прайсы, регламенты'}
                     </p>
                 </div>
@@ -1371,7 +1371,7 @@ export default function DocumentsPage() {
             {/* Разделы: общие документы отдела vs документы по клиентам (ТЗ п.2.1).
                 Вкладку клиентов показываем только ролям, которым сервер отдаёт
                 scope 'deal' — остальным она вернула бы 403. */}
-            {showsClientDocs && (
+            {showsClientDocs && availableDeptScopes.length > 0 && (
                 <div className="mx-6 mb-4 flex w-fit rounded-md border overflow-hidden">
                     {([
                         { key: 'department', label: 'Документы отдела' },
@@ -1525,7 +1525,7 @@ export default function DocumentsPage() {
                 вкладки клиентов нет, и здесь остаются их загруженные документы. */}
             {(effectiveSection === 'client' || !showsClientDocs) && (<>
             {/* Филиалы — быстрый фильтр документов клиентов */}
-            {effectiveSection === 'client' && branchOptions.length > 1 && (
+            {effectiveSection === 'client' && roleCode !== 'management' && branchOptions.length > 1 && (
                 <div className="mx-6 mb-3 flex flex-wrap gap-2">
                     {[{ id: 0, name: 'Все филиалы' }, ...branchOptions].map((b) => {
                         const value = b.id ? String(b.id) : ''
