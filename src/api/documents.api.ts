@@ -303,6 +303,10 @@ export interface DocumentTemplate {
   custom?: boolean
   /** Поля загруженного бланка, которые менеджер вводит сам */
   ask_keys?: string[]
+  /** Готовые причины: отмечают галочками, при other пишут свою в поле text_key */
+  reasons?: { items: { code: string; label: string }[]; other: string; text_key: string }
+  /** Строки таблицы бланка с отметкой «Да / Нет» */
+  checklist?: string[]
 }
 
 // scope задан — только шаблоны этого отдела; без него — весь реестр

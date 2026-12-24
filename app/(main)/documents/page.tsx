@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { DocumentExtraFields } from "@/components/documents/document-extra-fields"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CustomSelect } from "@/components/ui/custom-select"
@@ -740,10 +741,10 @@ export default function DocumentsPage() {
     // (карточка на вкладке «Документы отдела»)
     // Поля загруженного из настроек бланка, которых CRM не знает, — менеджер
     // вводит их сам (замечания 13.12.2026).
-    const askExtra = (docType: string): Record<string, string> => {
-        const tpl = [...templates, ...(createTemplates || [])].find((t) => t.doc_type === docType)
-        return Object.fromEntries((tpl?.ask_keys || []).map((k) => [k, ""]))
-    }
+    const findTemplate = (docType: string) =>
+        [...templates, ...(createTemplates || [])].find((t) => t.doc_type === docType)
+    const askExtra = (docType: string): Record<string, string> =>
+        Object.fromEntries((findTemplate(docType)?.ask_keys || []).map((k) => [k, ""]))
 
     const openCreate = (docType?: string) => {
         const dt = docType || "contract_paid_full_ru"
@@ -840,8 +841,8 @@ export default function DocumentsPage() {
         setCreateForm({ ...createForm, doc_type: value, extra: askExtra(value) })
     }
 
-    const handleExtraChange = (key: string, value: any) => {
-        setCreateForm({ ...createForm, extra: { ...createForm.extra, [key]: value }})
+    const handleExtraChange = (patch: Record<string, string>) => {
+        setCreateForm((f) => ({ ...f, extra: { ...f.extra, ...patch } }))
     }
 
     const handleCreate = async () => {
@@ -2124,34 +2125,14 @@ export default function DocumentsPage() {
                             />
                         </div>
 
-                        {/* Extra fields based on doc_type */}
-                        {Object.keys(createForm.extra).length > 0 && (
-                            <div className="md:col-span-2 border-t pt-4 mt-2">
-                                <Label className="text-sm font-semibold text-gray-700 mb-3 block">
-                                    Дополнительные поля
-                                </Label>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                    {Object.entries(createForm.extra).map(([key, val]) => (
-                                        <div key={key} className="space-y-1">
-                                            <Label className="text-xs text-gray-500">{getFieldLabel(key)}</Label>
-                                            {isDateField(key) ? (
-                                                <Input
-                                                    type="date"
-                                                    value={val || ""}
-                                                    onChange={(e) => handleExtraChange(key, e.target.value)}
-                                                />
-                                            ) : (
-                                                <Input
-                                                    value={val || ""}
-                                                    onChange={(e) => handleExtraChange(key, e.target.value)}
-                                                    placeholder={getFieldLabel(key)}
-                                                />
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
+                        <DocumentExtraFields
+                            key={createForm.doc_type}
+                            template={findTemplate(createForm.doc_type)}
+                            extra={createForm.extra}
+                            onChange={handleExtraChange}
+                            fieldLabel={getFieldLabel}
+                            isDateField={isDateField}
+                        />
                     </div>
                     <DialogFooter>
                         <DialogClose asChild>
