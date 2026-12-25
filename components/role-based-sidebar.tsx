@@ -232,36 +232,35 @@ const MENU: NavEntry[] = [
   },
 ];
 
-// ── Меню администратора: те же пункты, собранные в группы (25.12.2026) ───────
-// Плоский список у админа вырос почти до двадцати строк. Остальным ролям
-// пунктов видно мало, у них меню прежнее.
+// ── Группы меню (25.12.2026) ─────────────────────────────────────────────────
+// Плоский список вырос почти до двадцати строк, поэтому пункты MENU собраны в
+// группы — у всех ролей. Права и роли пунктов при этом не меняются.
 
-const ADMIN_GROUPS: { title: string; icon: NavGroup["icon"]; hrefs: string[] }[] = [
+const MENU_GROUPS: { title: string; icon: NavGroup["icon"]; hrefs: string[] }[] = [
   { title: "Аналитика и отчёты", icon: BarChart3, hrefs: ["/analytics", "/reports/my", "/reports/team"] },
   { title: "Продажи", icon: Handshake, hrefs: ["/leads", "/deals", "/clients", "/site-tickets"] },
   { title: "Планирование", icon: CalendarDays, hrefs: ["/calendar", "/tasks"] },
-  { title: "Документооборот", icon: FolderOpen, hrefs: ["/documents", "/drive", "/employees"] },
+  // «Пользователи» и «Табель» здесь только у кадров; у админа «Пользователи» — в «Настройках».
+  { title: "Документооборот", icon: FolderOpen, hrefs: ["/documents", "/drive", "/employees", "/users", "/hr/timesheet"] },
   { title: "Коммуникации", icon: MessagesSquare, hrefs: ["/chat", "/whatsapp", "/whatsapp-child", "/telephony", "/mail"] },
 ];
 
-function buildAdminMenu(): NavEntry[] {
-  const forAdmin = MENU.filter((e) => !e.roles || e.roles.includes("admin"));
-  const items = forAdmin.filter((e): e is NavItem => e.type === "item");
-  const grouped = new Set(ADMIN_GROUPS.flatMap((g) => g.hrefs));
+function buildMenu(roleCode: string): NavEntry[] {
+  const own = MENU.filter((e) => !e.roles || e.roles.includes(roleCode));
+  const items = own.filter((e): e is NavItem => e.type === "item");
+  const grouped = new Set(MENU_GROUPS.flatMap((g) => g.hrefs));
   return [
     // Пункт, который не разложили по группам, остаётся на виду, а не пропадает.
     ...items.filter((i) => !grouped.has(i.href)),
-    ...ADMIN_GROUPS.map((g): NavGroup => ({
+    ...MENU_GROUPS.map((g): NavGroup => ({
       type: "group",
       title: g.title,
       icon: g.icon,
       children: g.hrefs.flatMap((h) => items.filter((i) => i.href === h)),
     })),
-    ...forAdmin.filter((e) => e.type === "group"),
+    ...own.filter((e) => e.type === "group"),
   ];
 }
-
-const ADMIN_MENU = buildAdminMenu();
 
 // Какие группы раскрыты, браузер помнит между перезагрузками.
 const OPEN_GROUPS_KEY = "kub:menu-open-groups";
@@ -488,7 +487,7 @@ export function RoleBasedSidebar({
   }, []);
 
   const roleCode = roleCodeFromUser(user);
-  const menu = roleCode === "admin" ? ADMIN_MENU : MENU;
+  const menu = useMemo(() => buildMenu(roleCode), [roleCode]);
 
   const permissionSet = useMemo<Set<string>>(() => {
     if (permissions?.permissions?.length) {
@@ -516,6 +515,13 @@ export function RoleBasedSidebar({
     if (group.roles && !group.roles.includes(roleCode)) return false;
     return visibleChildrenOf(group).length > 0;
   }
+
+  // Группа из одного доступного пункта — лишнее нажатие: показываем сам пункт.
+  const visibleMenu = menu.flatMap((entry): NavEntry[] => {
+    if (entry.type !== "group") return [entry];
+    const children = visibleChildrenOf(entry);
+    return children.length === 1 ? children : [entry];
+  });
 
   function unreadOf(href: string): number {
     switch (href) {
@@ -703,7 +709,7 @@ export function RoleBasedSidebar({
           «Выйти» и «Настройки → Пользователи» уходят за край экрана
           (замечания заказчика 10.11.2026). */}
       <nav className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-3 [-webkit-overflow-scrolling:touch]">
-        {menu.map((entry) => {
+        {visibleMenu.map((entry) => {
           // ── Flat item ──
           if (entry.type === "item") {
             if (!canSeeItem(entry)) return null;
