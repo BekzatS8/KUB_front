@@ -13,7 +13,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  CornerDownRight,
   FileText,
+  FolderOpen,
   GitBranch,
   Globe,
   HardDrive,
@@ -22,6 +24,7 @@ import {
   Mail,
   MessageCircle,
   MessageSquare,
+  MessagesSquare,
   Phone,
   Rss,
   Settings,
@@ -228,6 +231,49 @@ const MENU: NavEntry[] = [
     ],
   },
 ];
+
+// ── Меню администратора: те же пункты, собранные в группы (25.12.2026) ───────
+// Плоский список у админа вырос почти до двадцати строк. Остальным ролям
+// пунктов видно мало, у них меню прежнее.
+
+const ADMIN_GROUPS: { title: string; icon: NavGroup["icon"]; hrefs: string[] }[] = [
+  { title: "Аналитика и отчёты", icon: BarChart3, hrefs: ["/analytics", "/reports/my", "/reports/team"] },
+  { title: "Продажи", icon: Handshake, hrefs: ["/leads", "/deals", "/clients", "/site-tickets"] },
+  { title: "Планирование", icon: CalendarDays, hrefs: ["/calendar", "/tasks"] },
+  { title: "Документооборот", icon: FolderOpen, hrefs: ["/documents", "/drive", "/employees"] },
+  { title: "Коммуникации", icon: MessagesSquare, hrefs: ["/chat", "/whatsapp", "/whatsapp-child", "/telephony", "/mail"] },
+];
+
+function buildAdminMenu(): NavEntry[] {
+  const forAdmin = MENU.filter((e) => !e.roles || e.roles.includes("admin"));
+  const items = forAdmin.filter((e): e is NavItem => e.type === "item");
+  const grouped = new Set(ADMIN_GROUPS.flatMap((g) => g.hrefs));
+  return [
+    // Пункт, который не разложили по группам, остаётся на виду, а не пропадает.
+    ...items.filter((i) => !grouped.has(i.href)),
+    ...ADMIN_GROUPS.map((g): NavGroup => ({
+      type: "group",
+      title: g.title,
+      icon: g.icon,
+      children: g.hrefs.flatMap((h) => items.filter((i) => i.href === h)),
+    })),
+    ...forAdmin.filter((e) => e.type === "group"),
+  ];
+}
+
+const ADMIN_MENU = buildAdminMenu();
+
+// Какие группы раскрыты, браузер помнит между перезагрузками.
+const OPEN_GROUPS_KEY = "kub:menu-open-groups";
+
+function readOpenGroups(): string[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(OPEN_GROUPS_KEY) || "[]");
+    return Array.isArray(saved) ? saved.filter((v) => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 // ── Fallback permissions derived from MENU (used when /permissions/me fails) ─
 
@@ -442,6 +488,7 @@ export function RoleBasedSidebar({
   }, []);
 
   const roleCode = roleCodeFromUser(user);
+  const menu = roleCode === "admin" ? ADMIN_MENU : MENU;
 
   const permissionSet = useMemo<Set<string>>(() => {
     if (permissions?.permissions?.length) {
@@ -462,15 +509,22 @@ export function RoleBasedSidebar({
   }
 
   function visibleChildrenOf(group: NavGroup): NavItem[] {
-    return group.children.filter((child) =>
-      (!child.roles || child.roles.includes(roleCode)) &&
-      (!child.permission || permissionSet.has(child.permission))
-    );
+    return group.children.filter(canSeeItem);
   }
 
   function canSeeGroup(group: NavGroup): boolean {
     if (group.roles && !group.roles.includes(roleCode)) return false;
     return visibleChildrenOf(group).length > 0;
+  }
+
+  function unreadOf(href: string): number {
+    switch (href) {
+      case "/chat": return chatUnreadCount;
+      case "/tasks": return taskNewCount;
+      case "/site-tickets": return siteTicketCount;
+      case "/mail": return mailUnreadCount;
+      default: return 0;
+    }
   }
 
   // ── Active state ─────────────────────────────────────────────────────────
@@ -486,9 +540,13 @@ export function RoleBasedSidebar({
   // ── Auto-expand groups containing the current route ──────────────────────
 
   useEffect(() => {
+    setOpenGroups((prev) => new Set([...prev, ...readOpenGroups()]));
+  }, []);
+
+  useEffect(() => {
     if (!user) return;
     const toOpen: string[] = [];
-    for (const entry of MENU) {
+    for (const entry of menu) {
       if (entry.type !== "group") continue;
       const hasActive = entry.children.some((child) => {
         const { path, dept } = parseHref(child.href);
@@ -500,15 +558,22 @@ export function RoleBasedSidebar({
     if (toOpen.length > 0) {
       setOpenGroups((prev) => new Set([...prev, ...toOpen]));
     }
-  }, [pathname, currentDept, user]);
+  }, [pathname, currentDept, user, menu]);
+
+  function saveOpenGroups(next: Set<string>) {
+    setOpenGroups(next);
+    try {
+      window.localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify([...next]));
+    } catch {
+      // хранилище недоступно — меню просто не запомнит выбор
+    }
+  }
 
   function toggleGroup(title: string) {
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(title)) next.delete(title);
-      else next.add(title);
-      return next;
-    });
+    const next = new Set(openGroups);
+    if (next.has(title)) next.delete(title);
+    else next.add(title);
+    saveOpenGroups(next);
   }
 
   const handleLogout = () => {
@@ -638,7 +703,7 @@ export function RoleBasedSidebar({
           «Выйти» и «Настройки → Пользователи» уходят за край экрана
           (замечания заказчика 10.11.2026). */}
       <nav className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-3 [-webkit-overflow-scrolling:touch]">
-        {MENU.map((entry) => {
+        {menu.map((entry) => {
           // ── Flat item ──
           if (entry.type === "item") {
             if (!canSeeItem(entry)) return null;
@@ -667,17 +732,7 @@ export function RoleBasedSidebar({
               );
             }
 
-            const isChatItem = entry.href === "/chat";
-            const isTaskItem = entry.href === "/tasks";
-            const unread = isChatItem
-              ? chatUnreadCount
-              : isTaskItem
-                ? taskNewCount
-                : entry.href === "/site-tickets"
-                  ? siteTicketCount
-                  : entry.href === "/mail"
-                    ? mailUnreadCount
-                    : 0;
+            const unread = unreadOf(entry.href);
 
             return (
               <Link
@@ -713,22 +768,34 @@ export function RoleBasedSidebar({
           const children = visibleChildrenOf(entry);
           const isOpen = openGroups.has(entry.title);
           const groupHasActive = children.some((c) => isItemActive(c.href));
+          const groupUnread = children.reduce((sum, c) => sum + unreadOf(c.href), 0);
 
-          // Collapsed: show only the group icon as a passive indicator
+          // Свёрнутая колонка: нажатие на значок разворачивает меню на этой группе.
           if (isCollapsed) {
             return (
-              <div
+              <button
                 key={`group-${entry.title}`}
+                type="button"
                 title={entry.title}
+                aria-label={entry.title}
+                onClick={() => {
+                  setIsCollapsed(false);
+                  saveOpenGroups(new Set([...openGroups, entry.title]));
+                }}
                 className={cn(
-                  "flex justify-center rounded-lg px-2 py-2.5",
+                  "flex w-full justify-center rounded-lg px-2 py-2.5",
                   groupHasActive ? "bg-blue-50" : "hover:bg-slate-100"
                 )}
               >
-                <entry.icon
-                  className={cn("h-5 w-5 shrink-0", groupHasActive ? "text-blue-600" : "text-slate-500")}
-                />
-              </div>
+                <span className="relative shrink-0">
+                  <entry.icon
+                    className={cn("h-5 w-5", groupHasActive ? "text-blue-600" : "text-slate-500")}
+                  />
+                  {groupUnread > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-2 w-2 rounded-full bg-red-500" />
+                  )}
+                </span>
+              </button>
             );
           }
 
@@ -736,20 +803,29 @@ export function RoleBasedSidebar({
             <div key={`group-${entry.title}`}>
               {/* Group header button */}
               <button
+                type="button"
+                aria-expanded={isOpen}
                 onClick={() => toggleGroup(entry.title)}
                 className={cn(
-                  "flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                  groupHasActive
+                  "flex w-full items-center rounded-lg px-3 py-2 text-sm font-semibold transition-colors",
+                  // Раскрытую группу не подсвечиваем: в ней уже выделен сам пункт.
+                  groupHasActive && !isOpen
                     ? "bg-blue-50 text-blue-700"
-                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                    : "text-slate-800 hover:bg-slate-100 hover:text-slate-900"
                 )}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <entry.icon
-                    className={cn("h-5 w-5 shrink-0", groupHasActive ? "text-blue-600" : "text-slate-500")}
+                    className={cn("h-5 w-5 shrink-0", groupHasActive && !isOpen ? "text-blue-600" : "text-slate-500")}
                   />
                   <span className="min-w-0 truncate">{entry.title}</span>
                 </div>
+                {/* Свёрнутая группа показывает сумму непрочитанного внутри */}
+                {!isOpen && groupUnread > 0 && (
+                  <span className="ml-1 shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {groupUnread > 99 ? "99+" : groupUnread}
+                  </span>
+                )}
                 <ChevronDown
                   className={cn(
                     "ml-1 h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200",
@@ -760,18 +836,19 @@ export function RoleBasedSidebar({
 
               {/* Group children */}
               {isOpen && (
-                <div className="ml-4 mt-0.5 space-y-0.5 border-l border-slate-200 pl-3">
+                <div className="mb-1 ml-3 mt-0.5 space-y-0.5">
                   {children.map((child) => {
                     const childActive = isItemActive(child.href);
+                    const childUnread = unreadOf(child.href);
 
                     if (child.disabled) {
                       return (
                         <div
                           key={`child-${child.href}-${child.title}`}
                           title="В разработке"
-                          className="flex cursor-not-allowed items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium opacity-40"
+                          className="flex cursor-not-allowed items-center gap-2 rounded-md px-2 py-1.5 text-sm opacity-40"
                         >
-                          <child.icon className="h-4 w-4 shrink-0 text-slate-400" />
+                          <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                           <span className="min-w-0 flex-1 truncate text-slate-400">{child.title}</span>
                           <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-400">
                             скоро
@@ -785,16 +862,21 @@ export function RoleBasedSidebar({
                         key={`child-${child.href}-${child.title}`}
                         href={child.href}
                         className={cn(
-                          "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
+                          "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
                           childActive
-                            ? "bg-blue-600 text-white"
+                            ? "bg-blue-600 font-medium text-white"
                             : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                         )}
                       >
-                        <child.icon
-                          className={cn("h-4 w-4 shrink-0", childActive ? "text-white" : "text-slate-400")}
+                        <CornerDownRight
+                          className={cn("h-3.5 w-3.5 shrink-0", childActive ? "text-white" : "text-slate-400")}
                         />
-                        <span className="truncate">{child.title}</span>
+                        <span className="min-w-0 flex-1 truncate">{child.title}</span>
+                        {childUnread > 0 && (
+                          <span className="shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                            {childUnread > 99 ? "99+" : childUnread}
+                          </span>
+                        )}
                       </Link>
                     );
                   })}
