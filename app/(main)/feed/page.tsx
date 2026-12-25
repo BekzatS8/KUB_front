@@ -44,8 +44,9 @@ import { getMe } from "@/src/api/auth.api"
 import * as FeedAPI from "@/src/api/feed.api"
 import * as UserRequestsAPI from "@/src/api/user-requests.api"
 import type { UserApprovalRequest } from "@/src/api/user-requests.api"
-import type { FeedEvent, FeedEventType } from "@/src/models/feed.model"
+import type { FeedChange, FeedEvent, FeedEventType } from "@/src/models/feed.model"
 import { KIND_LABELS, detailsLine, entityLink } from "@/components/feed/feed-helpers"
+import { FeedChanges, changedLabels, editedAtText, eventRev, isEditRequest } from "@/components/feed/feed-changes"
 import { listDocumentTypes } from "@/src/api/documents.api"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -248,6 +249,8 @@ export default function FeedPage() {
   // Массовый выбор заявок (#3): отдельные наборы id для feed-событий и
   // пользовательских заявок, т.к. это разные сущности с разными endpoint'ами.
   const [selectedFeedIds, setSelectedFeedIds] = useState<Set<string>>(new Set())
+  // Поля заявки, которые после её отправки уже изменил кто-то ещё.
+  const [conflict, setConflict] = useState<{ event: FeedEvent; fields: FeedChange[] } | null>(null)
   const [selectedUserIds, setSelectedUserIds] = useState<Set<number>>(new Set())
   const [bulkProcessing, setBulkProcessing] = useState(false)
   const [isBulkRejectOpen, setIsBulkRejectOpen] = useState(false)
@@ -325,14 +328,26 @@ export default function FeedPage() {
   const userRequests: UserApprovalRequest[] = rows.filter((r) => r.source === "user_request").map((r) => r.raw as UserApprovalRequest)
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
-  const handleApprove = async (event: FeedEvent) => {
+  const handleApprove = async (event: FeedEvent, force = false) => {
     setIsProcessing(true)
     try {
-      await FeedAPI.approveFeedEvent(event.id)
+      await FeedAPI.approveFeedEvent(event.id, { rev: eventRev(event), force })
       toast.success("Запрос одобрен и выполнен")
+      setConflict(null)
       reload()
       setIsDetailOpen(false)
     } catch (err: any) {
+      const code = err?.response?.data?.error_code
+      if (code === "FEED_FIELDS_CHANGED") {
+        setIsDetailOpen(false) // иначе предупреждение окажется под окном «Детали»
+        setConflict({ event, fields: err.response.data.details || [] })
+        return
+      }
+      if (code === "FEED_EVENT_STALE") {
+        setConflict(null)
+        setIsDetailOpen(false)
+        reload()
+      }
       toast.error(err?.message || "Ошибка при одобрении")
     } finally {
       setIsProcessing(false)
@@ -349,11 +364,15 @@ export default function FeedPage() {
     if (!eventToReject) return
     setIsProcessing(true)
     try {
-      await FeedAPI.rejectFeedEvent(eventToReject.id, rejectReason || undefined)
+      await FeedAPI.rejectFeedEvent(eventToReject.id, rejectReason || undefined, eventRev(eventToReject))
       toast.success("Запрос отклонён")
       reload()
       setIsDetailOpen(false)
     } catch (err: any) {
+      if (err?.response?.data?.error_code === "FEED_EVENT_STALE") {
+        setIsDetailOpen(false)
+        reload()
+      }
       toast.error(err?.message || "Ошибка при отклонении")
     } finally {
       setIsProcessing(false)
@@ -468,8 +487,11 @@ export default function FeedPage() {
     let ok = 0
     const errors: string[] = []
     try {
-      for (const id of selectedFeedIds) {
-        try { await FeedAPI.approveFeedEvent(id); ok++ } catch (err: any) { errors.push(errorText(err)) }
+      // От старых к новым: если по одной записи несколько заявок, последней
+      // применяется самая свежая.
+      const ordered = events.filter((e) => selectedFeedIds.has(e.id)).sort((a, b) => Number(a.id) - Number(b.id))
+      for (const e of ordered) {
+        try { await FeedAPI.approveFeedEvent(e.id, { rev: eventRev(e) }); ok++ } catch (err: any) { errors.push(errorText(err)) }
       }
       for (const id of selectedUserIds) {
         try { await UserRequestsAPI.approveUserRequest(id); ok++ } catch (err: any) { errors.push(errorText(err)) }
@@ -496,8 +518,8 @@ export default function FeedPage() {
     const reason = bulkRejectReason.trim() || undefined
     const errors: string[] = []
     try {
-      for (const id of selectedFeedIds) {
-        try { await FeedAPI.rejectFeedEvent(id, reason); ok++ } catch (err: any) { failed++; errors.push(errorText(err)) }
+      for (const e of events.filter((ev) => selectedFeedIds.has(ev.id))) {
+        try { await FeedAPI.rejectFeedEvent(e.id, reason, eventRev(e)); ok++ } catch (err: any) { failed++; errors.push(errorText(err)) }
       }
       for (const id of selectedUserIds) {
         try { await UserRequestsAPI.rejectUserRequest(id, reason); ok++ } catch (err: any) { failed++; errors.push(errorText(err)) }
@@ -534,6 +556,10 @@ export default function FeedPage() {
       parts.push(docTitles[r.raw.payload.doc_type] || r.raw.payload.doc_type)
     if (r.source === "request" && r.kind === "pending_site_client" && r.raw?.payload?.lead_id)
       parts.push(`Лид №${r.raw.payload.lead_id}`)
+    if (r.source === "request" && isEditRequest(r.kind)) {
+      const changed = changedLabels(r.raw?.payload)
+      if (changed) parts.push(changed)
+    }
     if (r.raw?.reject_reason) parts.push(`Причина отказа: ${r.raw.reject_reason}`)
     return parts
   }
@@ -756,6 +782,9 @@ export default function FeedPage() {
                                 {r.status === "pending" ? "Заявка ожидает" : STATUS_LABELS[r.status]}
                               </Badge>
                             )}
+                            {r.source === "request" && r.status === "pending" && editedAtText(r.raw?.payload) && (
+                              <span className="text-[11px] text-slate-500">{editedAtText(r.raw?.payload)}</span>
+                            )}
                           </div>
                           <div className="mt-0.5 text-sm">
                             {href ? (
@@ -851,6 +880,35 @@ export default function FeedPage() {
         )}
       </div>
 
+      <AlertDialog open={!!conflict} onOpenChange={(open) => { if (!open) setConflict(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Эти данные уже изменили</AlertDialogTitle>
+            <AlertDialogDescription>
+              После отправки заявки в карточке поменяли те же поля. Если одобрить, останутся значения из заявки.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="divide-y rounded-lg border text-sm">
+            {conflict?.fields.map((f) => (
+              <div key={f.field} className="px-3 py-2">
+                <p className="font-medium text-slate-900">{f.label}</p>
+                <p className="text-slate-600">Сейчас: {f.now_text || "пусто"}</p>
+                <p className="text-slate-600">В заявке: {f.new_text || "пусто"}</p>
+              </div>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isProcessing}
+              onClick={(e) => { e.preventDefault(); if (conflict) handleApprove(conflict.event, true) }}
+            >
+              Всё равно одобрить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* ── Feed event detail dialog ─────────────────────────────────────────── */}
       <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
@@ -914,6 +972,8 @@ export default function FeedPage() {
                       ))}
                   </div>
                 </div>
+              ) : isEditRequest(selectedEvent.type) ? (
+                <FeedChanges event={selectedEvent} />
               ) : (
               <div>
                 <p className="text-sm font-semibold text-slate-700 mb-2">Данные запроса</p>

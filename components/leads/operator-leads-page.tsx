@@ -87,6 +87,8 @@ import * as leadsApi from "@/src/api/leads.api";
 import * as ClientAPI from "@/src/api/clients.api";
 import { useClientSearch } from "@/lib/use-client-search";
 import * as FeedAPI from "@/src/api/feed.api";
+import type { PendingEdit } from "@/src/models/feed.model";
+import { PendingEditNotice, loadPendingEdit, submitResultText, withPendingChanges } from "@/components/feed/pending-edit";
 import * as BranchesAPI from "@/src/api/branches.api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSearchParams, usePathname, useRouter } from "next/navigation";
@@ -556,8 +558,12 @@ export default function LeadsPage() {
     }
   };
 
+  // Своя правка этого лида, которая ещё ждёт подтверждения (руководство).
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  const [isSendingEdit, setIsSendingEdit] = useState(false);
+
   const handleUpdateLead = async () => {
-    if (!selectedLead || !user) return;
+    if (!selectedLead || !user || isSendingEdit) return;
 
     const payload = {
       ...editLeadData,
@@ -566,17 +572,25 @@ export default function LeadsPage() {
 
     // Руководство редактирует лиды только с подтверждением админа (заявка в ленту)
     if (getRoleCode(user) === 'management') {
+      setIsSendingEdit(true);
       try {
-        await FeedAPI.createFeedEvent({
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_edit_lead',
-          payload,
+          // В форме только название и описание: остальное заявка не трогает.
+          payload: { title: editLeadData.title, description: editLeadData.description },
           resource_id: selectedLead.id,
+          based_on: pendingEdit?.id,
         });
-        toast.success('Запрос на редактирование лида отправлен администратору на подтверждение');
+        if (result === 'unchanged') {
+          toast.info(submitResultText(result, ''));
+          return; // форма остаётся открытой
+        }
+        toast.success(submitResultText(result, 'Запрос на редактирование лида отправлен администратору на подтверждение'));
+        setIsEditDialogOpen(false);
       } catch (err: any) {
         toast.error(`Ошибка отправки запроса: ${err?.message || 'Unknown error'}`);
       } finally {
-        setIsEditDialogOpen(false);
+        setIsSendingEdit(false);
       }
       return;
     }
@@ -600,12 +614,12 @@ export default function LeadsPage() {
     // Руководство удаляет лиды только с подтверждением админа (заявка в ленту)
     if (getRoleCode(user) === 'management') {
       try {
-        await FeedAPI.createFeedEvent({
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_delete_lead',
           payload: { title: leadTitle || '' },
           resource_id: leadId,
         });
-        toast.success('Запрос на удаление лида отправлен администратору на подтверждение');
+        toast.success(submitResultText(result, 'Запрос на удаление лида отправлен администратору на подтверждение', true));
       } catch (err: any) {
         toast.error(`Ошибка отправки запроса: ${err?.message || 'Unknown error'}`);
       }
@@ -693,9 +707,23 @@ export default function LeadsPage() {
     }
   };
 
-  const openEditDialog = (lead: Lead) => {
+  const openEditDialog = async (row: Lead) => {
+    let lead = row;
+    let pending: PendingEdit | null = null;
+    if (getRoleCode(user) === 'management') {
+      const [fresh, own] = await Promise.all([
+        leadsApi.get_lead(undefined, { id: row.id }).then((r) => r?.data || r).catch(() => null),
+        loadPendingEdit('pending_edit_lead', row.id),
+      ]);
+      if (fresh?.id) lead = { ...row, ...fresh };
+      pending = own;
+    }
+    setPendingEdit(pending);
     setSelectedLead(lead);
-    setEditLeadData({ title: lead.title, description: lead.description, status: lead.status });
+    setEditLeadData(withPendingChanges(
+      { title: lead.title, description: lead.description, status: lead.status },
+      (pending?.changes || []).filter((c) => c.field === 'title' || c.field === 'description'),
+    ));
     setIsEditDialogOpen(true);
   };
 
@@ -1206,6 +1234,7 @@ export default function LeadsPage() {
             <DialogTitle>Редактировать лид</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            <PendingEditNotice pending={pendingEdit} />
             <div className="space-y-2">
               <Label htmlFor="edit-title">Название лида</Label>
               <Input id="edit-title" placeholder="Введите название лида..." value={editLeadData.title} onChange={(e) => setEditLeadData({ ...editLeadData, title: e.target.value })} />
@@ -1217,7 +1246,7 @@ export default function LeadsPage() {
           </div>
           <div className="flex justify-end space-x-2 mt-4">
             <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>Отмена</Button>
-            <Button onClick={handleUpdateLead}>
+            <Button onClick={handleUpdateLead} disabled={isSendingEdit}>
               {isManagement ? 'Отправить на подтверждение' : 'Сохранить'}
             </Button>
           </div>

@@ -39,6 +39,33 @@ export interface CreateFeedEventRequest {
   type: FeedEventType
   payload: Record<string, any>
   resource_id?: number | string
+  /** Номер ожидающей заявки, с данными которой открылась форма. */
+  based_on?: number
+}
+
+/** Чем закончилась отправка: новая заявка, дополнена ожидающая, такая уже есть,
+ *  менять нечего, сотрудник вернул всё как было. */
+export type FeedSubmitResult = 'created' | 'updated' | 'exists' | 'unchanged' | 'withdrawn'
+
+/** Одно изменённое поле заявки. */
+export interface FeedChange {
+  field: string
+  label: string
+  old: any
+  new: any
+  old_text: string
+  new_text: string
+  /** Служебная копия другого поля — в списке не показываем. */
+  mirror?: boolean
+  /** Что стоит в карточке сейчас, если поле успел изменить кто-то ещё. */
+  now_text?: string
+}
+
+/** Собственная правка сотрудника, которая ещё ждёт решения. */
+export interface PendingEdit {
+  id: number
+  created_at: string
+  changes: FeedChange[]
 }
 
 export interface ApproveFeedEventRequest {

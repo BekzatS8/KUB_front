@@ -80,6 +80,8 @@ import { getBranchOptions } from "@/src/api/branches.api";
 import * as ClientAPI from "@/src/api/clients.api";
 import * as AuthAPI from "@/src/api/auth.api";
 import * as FeedAPI from "@/src/api/feed.api";
+import type { PendingEdit } from "@/src/models/feed.model";
+import { PendingEditNotice, loadPendingEdit, submitResultText, withPendingChanges } from "@/components/feed/pending-edit";
 import { AuthenticatedAvatarImage } from "@/components/authenticated-avatar-image";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/use-toast";
@@ -439,6 +441,11 @@ export default function ClientsPage() {
   const [clientFormData, setClientFormData] =
     useState<Models.CreateClientRequest>(EMPTY_CLIENT);
   const [phoneCountryKey, setPhoneCountryKey] = useState(DEFAULT_PHONE_COUNTRY);
+  // Своя правка этого клиента, которая ещё ждёт подтверждения.
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const editRequestRef = useRef(0);
   const [editingClient, setEditingClient] = useState<Models.Client | null>(
     null
   );
@@ -915,7 +922,28 @@ export default function ClientsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFormOpen]);
 
-  const handleEditClick = (client: Models.Client) => {
+  // Кто правит клиентов через подтверждение администратора.
+  const editNeedsApproval = ['sales', 'visa', 'partner', 'management'].includes(userRole || '');
+
+  // Форма открывается со свежими данными, а не со строкой списка: иначе
+  // устаревшие значения ушли бы в заявку как правка и вернули чужие изменения.
+  const handleEditClick = async (row: Models.Client) => {
+    const request = ++editRequestRef.current;
+    const [client, pending] = await Promise.all([
+      ClientAPI.getClientById(row.id.toString()).catch(() => row),
+      editNeedsApproval ? loadPendingEdit('pending_edit_client', row.id) : Promise.resolve(null),
+    ]);
+    if (request !== editRequestRef.current) return; // уже открывают другого клиента
+    fillEditForm(client || row);
+    setPendingEdit(pending);
+    if (pending) {
+      setClientFormData((prev) => withPendingChanges(prev as any, pending.changes));
+      const phone = pending.changes.find((c) => c.field === 'phone')?.new;
+      if (phone) setPhoneCountryKey(detectPhoneCountryKey(phone));
+    }
+  };
+
+  const fillEditForm = (client: Models.Client) => {
     resetForm(true); // Keep editingClient = false initially
     setEditingClient(client);
 
@@ -1066,7 +1094,7 @@ export default function ClientsPage() {
     // Руководство удаляет клиентов только с подтверждением админа (заявка в ленту)
     if (userRole === 'management') {
       try {
-        await FeedAPI.createFeedEvent({
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_delete_client',
           payload: {
             name: (clientToDelete as any).name || '',
@@ -1076,7 +1104,10 @@ export default function ClientsPage() {
           },
           resource_id: clientToDelete.id,
         });
-        toast({ title: "Запрос отправлен", description: "Запрос на удаление клиента отправлен администратору на подтверждение." });
+        toast({
+          title: result === 'exists' ? "Уже отправлено" : "Запрос отправлен",
+          description: submitResultText(result, "Запрос на удаление клиента отправлен администратору на подтверждение.", true),
+        });
       } catch (err: any) {
         toast({ variant: "destructive", title: "Ошибка", description: `Ошибка отправки запроса: ${err?.message || 'Unknown error'}` });
       } finally {
@@ -1291,6 +1322,7 @@ export default function ClientsPage() {
   };
 
   const resetForm = (keepEditingClient = false) => {
+    setPendingEdit(null);
     setClientFormData(EMPTY_CLIENT);
     setPhoneCountryKey(DEFAULT_PHONE_COUNTRY);
     setSelectedPhotoFile(null);
@@ -1304,7 +1336,20 @@ export default function ClientsPage() {
     }
   };
 
+  // Повторное нажатие, пока идёт отправка, ничего не делает.
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await submitForm();
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const submitForm = async () => {
     console.log('=== CLIENT SUBMISSION DEBUG ===');
     console.log('Editing client:', editingClient);
     console.log('Current form data:', clientFormData);
@@ -1403,13 +1448,18 @@ export default function ClientsPage() {
 
     // Редактирование клиента у ОП, ВО, ПО и Руководства требует подтверждения админа.
     // Создание клиента: ОП и Руководство — напрямую, ВО и ПО — запрещено (кнопка скрыта).
-    if (editingClient && (userRole === 'sales' || userRole === 'visa' || userRole === 'partner' || userRole === 'management')) {
+    if (editingClient && editNeedsApproval) {
       try {
-        await FeedAPI.createFeedEvent({
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_edit_client',
           payload,
           resource_id: editingClient.id,
+          based_on: pendingEdit?.id,
         });
+        if (result === 'unchanged' && !selectedPhotoFile) {
+          toast({ title: "Изменений нет", description: submitResultText(result, "") });
+          return; // форма остаётся открытой
+        }
         // Фото в заявку не попадает — раньше оно просто терялось. Загружаем его
         // сразу: это не правка данных клиента (замечание 04.12.2026).
         let photoNote = "";
@@ -1421,7 +1471,11 @@ export default function ClientsPage() {
             photoNote = ` Фото не загрузилось: ${photoErr?.message || "неизвестная ошибка"}.`;
           }
         }
-        toast({ title: "Запрос отправлен", description: "Запрос на редактирование клиента отправлен администратору на подтверждение." + photoNote });
+        const titles: Record<string, string> = { updated: "Заявка обновлена", exists: "Уже отправлено", unchanged: "Изменений нет", withdrawn: "Заявка снята" };
+        toast({
+          title: titles[result] || "Запрос отправлен",
+          description: submitResultText(result, "Запрос на редактирование клиента отправлен администратору на подтверждение.") + photoNote,
+        });
         setIsFormOpen(false);
         resetForm();
       } catch (err: any) {
@@ -1982,6 +2036,7 @@ export default function ClientsPage() {
           </DialogHeader>
           <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain pr-2 sm:pr-4 touch-pan-y [-webkit-overflow-scrolling:touch]">
             <div className="space-y-8">
+              <PendingEditNotice pending={pendingEdit} />
               {/* Client Type and Photo - Side by Side for Individual Clients */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Client Type */}
@@ -2582,8 +2637,8 @@ export default function ClientsPage() {
           </div>
           <DialogFooter className="pt-3">
             <Button variant="outline" onClick={() => setIsFormOpen(false)}>Отмена</Button>
-            <Button onClick={handleSubmit}>
-              {editingClient && (userRole === 'sales' || userRole === 'visa' || userRole === 'partner' || userRole === 'management') ? 'Отправить на подтверждение' : 'Сохранить'}
+            <Button onClick={handleSubmit} disabled={isSubmitting}>
+              {isSubmitting ? 'Отправляем…' : editingClient && editNeedsApproval ? 'Отправить на подтверждение' : 'Сохранить'}
             </Button>
           </DialogFooter>
         </DialogContent>

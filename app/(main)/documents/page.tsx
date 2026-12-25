@@ -896,7 +896,7 @@ export default function DocumentsPage() {
             // HR не удаляет напрямую — запрос уходит администратору в Ленту.
             if (canRequestDocDelete) {
                 const doc = documents.find((d) => d.id === deleteId)
-                await FeedAPI.createFeedEvent({
+                const { result } = await FeedAPI.createFeedEvent({
                     type: 'pending_delete_document',
                     resource_id: deleteId,
                     payload: {
@@ -906,7 +906,9 @@ export default function DocumentsPage() {
                         scope: doc?.scope,
                     },
                 })
-                toast.success("Запрос на удаление документа отправлен администратору на одобрение")
+                toast.success(result === "exists"
+                    ? "Запрос на удаление уже отправлен и ждёт решения."
+                    : "Запрос на удаление документа отправлен администратору на одобрение")
                 setIsDeleteOpen(false)
                 setDeleteId(null)
                 setActionLoading(false)

@@ -85,6 +85,8 @@ import { toast } from "sonner";
 import * as ClientAPI from "@/src/api/clients.api"; // Import all as ClientAPI
 import * as BranchesAPI from "@/src/api/branches.api";
 import * as FeedAPI from "@/src/api/feed.api";
+import type { PendingEdit } from "@/src/models/feed.model";
+import { PendingEditNotice, loadPendingEdit, submitResultText, withPendingChanges } from "@/components/feed/pending-edit";
 import * as FunnelsAPI from "@/src/api/funnels.api";
 import { getMyPermissions } from "@/src/api/permissions.api";
 import { KanbanBoard } from "@/components/deals/kanban-board";
@@ -789,6 +791,9 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
     refreshLeads();
   };
 
+  // Своя правка этой сделки, которая ещё ждёт подтверждения (руководство).
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+
   // Open edit dialog
   const openEditDialog = async (deal: any) => {
     // Источник может быть карточкой канбан-доски (FunnelBoardDeal), в которой нет
@@ -805,8 +810,10 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
       }
     }
     const dealClient = clients.find(c => String(c.id) === String(full.client_id));
+    const pending = getRoleCode(user) === 'management' && deal?.id ? await loadPendingEdit('pending_edit_deal', deal.id) : null;
+    setPendingEdit(pending);
     setCurrentDeal(full);
-    setEditDeal({
+    setEditDeal(withPendingChanges({
       lead_id: full.lead_id || 0,
       client_id: full.client_id || 0,
       client_type: full.client_type || getClientType(dealClient) || "individual",
@@ -815,7 +822,7 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
       prepayment: Number(full.prepayment) || 0,
       currency: full.currency || "KZT",
       status: full.status || "new",
-    } as any);
+    } as any, pending?.changes || []));
     setIsEditDialogOpen(true);
   };
 
@@ -1036,18 +1043,26 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
 
     // Руководство редактирует сделки только с подтверждением админа (заявка в ленту)
     if (getRoleCode(user) === 'management') {
+      if (isLoading) return;
       try {
-        await FeedAPI.createFeedEvent({
+        setIsLoading(true);
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_edit_deal',
           payload,
           resource_id: currentDeal.id,
+          based_on: pendingEdit?.id,
         });
+        if (result === 'unchanged') {
+          toast.info(submitResultText(result, ""));
+          return; // форма остаётся открытой
+        }
+        toast.success(submitResultText(result, "Запрос на редактирование сделки отправлен администратору на подтверждение"));
+        setIsEditDialogOpen(false);
         setCurrentDeal(null);
-        toast.success("Запрос на редактирование сделки отправлен администратору на подтверждение");
       } catch (err: any) {
         toast.error(err?.response?.data?.message || err?.message || "Ошибка отправки запроса");
       } finally {
-        setIsEditDialogOpen(false);
+        setIsLoading(false);
       }
       return;
     }
@@ -1077,12 +1092,12 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
     // Руководство удаляет сделки только с подтверждением админа (заявка в ленту)
     if (getRoleCode(user) === 'management') {
       try {
-        await FeedAPI.createFeedEvent({
+        const { result } = await FeedAPI.createFeedEvent({
           type: 'pending_delete_deal',
           payload: { amount: dealInfo?.amount ?? 0, currency: dealInfo?.currency ?? 'KZT' },
           resource_id: Number(dealId),
         });
-        toast.success("Запрос на удаление сделки отправлен администратору на подтверждение");
+        toast.success(submitResultText(result, "Запрос на удаление сделки отправлен администратору на подтверждение", true));
       } catch (err: any) {
         toast.error(err?.response?.data?.message || err?.message || "Ошибка отправки запроса");
       }
@@ -2342,6 +2357,7 @@ export function DealsSection({ section }: { section: "leads" | "deals" }) {
               Обновите информацию о сделке
             </DialogDescription>
           </DialogHeader>
+          <PendingEditNotice pending={pendingEdit} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="edit_lead_id">Лид</Label>
